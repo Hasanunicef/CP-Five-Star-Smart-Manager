@@ -22,6 +22,7 @@ Developed by **Md. Hasan Miah**.
 | Outlook | Current/next-month estimate, growth %, cost reduction plan, and actionable insights |
 | Records | Edit or delete entries, search and outlet/month filters, formula-safe CSV export, JSON backup & restore, capped edit history |
 | Staff | Separate offline staff entry file: no profit shown, no editing, cryptographic access keys you can block, duplicate-safe WhatsApp import |
+| Cloud Sync | Optional free-tier **Supabase** backend with Email/Password auth, Owner vs Staff Postgres RLS, real-time multi-device sync, and one-click local-to-cloud migration |
 | Experience | Installable PWA (offline cache), Light/Dark/Auto theme toggle, owner draft auto-save, `Noto Sans Bengali` typography |
 
 ## Run It
@@ -50,13 +51,17 @@ src/
 │   └── seed.js        # Starter sample menu (zero real shop data)
 ├── lib/
 │   ├── utils.js       # Pure formatting, escaping, CSV, Base64 & date helpers
-│   └── calc.js        # Pure calculation engine (sales, stock, cost, owner, outlook)
-└── app.js             # State, storage, audit trail, staff sync, charts & views
+│   ├── calc.js        # Pure calculation engine (sales, stock, cost, owner, outlook)
+│   └── cloud.js       # Pure Supabase config validation & migration helpers
+└── app.js             # State, storage, cloud sync, audit trail, staff sync, charts & views
+supabase/
+└── schema.sql         # Postgres tables, RLS policies, staff_catalog view & Realtime
 scripts/
 └── build.mjs          # Zero-dependency bundler -> index.html
 tests/
 ├── utils.test.js      # Vitest unit tests for helpers
-└── calc.test.js       # Vitest unit tests for business calculations
+├── calc.test.js       # Vitest unit tests for business calculations
+└── cloud.test.js      # Vitest unit tests for Supabase cloud helpers
 ```
 
 ## Developer Commands
@@ -84,6 +89,7 @@ See [`CONTRIBUTING.md`](CONTRIBUTING.md), [`CHANGELOG.md`](CHANGELOG.md), and [`
 
 - [`docs/GUIDE-bn.md`](docs/GUIDE-bn.md) — Bengali user guide
 - [`docs/CODESPACES-bn.md`](docs/CODESPACES-bn.md) — Bengali Codespaces setup guide
+- [`docs/SUPABASE-bn.md`](docs/SUPABASE-bn.md) — Bengali Supabase Cloud Sync & RLS setup guide
 
 ## License
 

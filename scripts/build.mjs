@@ -35,6 +35,7 @@ export function buildHtml() {
     read('src/data/constants.js'),
     read('src/lib/utils.js'),
     read('src/lib/calc.js'),
+    read('src/lib/cloud.js'),
     read('src/app.js')
   ].map(unwrapModule);
 

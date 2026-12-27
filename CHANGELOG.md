@@ -3,6 +3,19 @@
 All notable changes to **CP Five Star Smart Manager** are documented in this file.
 This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [1.3.0] - 2026-12-27
+
+### Added
+- **Supabase Cloud Sync (optional)** with real Email/Password auth, dynamic `@supabase/supabase-js` v2 client, and automatic fallback to offline `localStorage`.
+- Production Postgres schema & Row Level Security (`supabase/schema.sql`) with `profiles`, `shop_docs`, `staff_submissions`, sanitized `staff_catalog` view (hiding buy prices/profit from staff), and Realtime replication.
+- Cloud Sync setup UI inside **Setup** (Project URL + public anon key validation, Sign in / Create account / Sign out, and one-click **Push local data to Cloud** migration).
+- Cloud staff approval & real-time submissions inbox inside **Staff** tab when connected to Supabase.
+- Pure Supabase helper module (`src/lib/cloud.js`) with Vitest unit tests (`tests/cloud.test.js`).
+- Bengali Supabase setup guide (`docs/SUPABASE-bn.md`).
+
+### Changed
+- Upgraded GitHub Actions (`checkout@v7`, `setup-node@v7`, `configure-pages@v6`, `upload-pages-artifact@v5`, `deploy-pages@v5`) and `eslint` to `^10.17.0`.
+
 ## [1.2.0] - 2026-12-27
 
 ### Added

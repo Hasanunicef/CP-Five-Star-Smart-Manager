@@ -2,6 +2,7 @@ import { SEED } from './data/seed.js';
 import { CASHF, CHANNELS, COLS, DAYS, DEFSUP, EXP, MAX_AUDIT, OUTLETS } from './data/constants.js';
 import { bucket, bucketLabel, csvCell, dlong, esc, fmtLocalDT, fromB64, inRange, iso, money, niceStep, num, packs, pct, pd, safePpk, short, toB64, today, uid } from './lib/utils.js';
 import { calcPur, computeChannelStats, computeCostModel, computeCostSections, computeDrinksStock, computeOutItems, computeOwnerModel, computeProductStats, computeSale, computeStock, projectMonth } from './lib/calc.js';
+import { buildMigrationRows, docToShopRow, shopRowsToData, validateSupabaseConfig } from './lib/cloud.js';
 
 let TABS=[['dash','Home'],['sales','Sales'],['purchase','Buy'],['stock','Stock'],['outlook','Outlook'],['records','Records'],['setup','Setup'],['staff','Staff']];
 const $=(s,r=document)=>r.querySelector(s);
@@ -25,16 +26,27 @@ if($('#themeBtn'))$('#themeBtn').addEventListener('click',()=>{
 });
 let toastT;function toast(m){const t=$('#toast');t.textContent=m;t.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>t.hidden=true,2600)}
 /* ---------------- state + store ---------------- */
-const S={tab:'dash',data:{products:[],drinks:[],supplies:[],sales:[],purchases:[],counts:[],settings:[],audit:[]},mode:'loading',db:null,loaded:{},role:'admin',who:'Owner',me:null,staffReq:[],staffOk:[],inbox:{},inboxUn:{},st:null,
+const S={tab:'dash',data:{products:[],drinks:[],supplies:[],sales:[],purchases:[],counts:[],settings:[],audit:[]},mode:'loading',db:null,sb:null,sbProfile:null,sbSub:null,sbProfiles:[],sbInbox:[],loaded:{},role:'admin',who:'Owner',me:null,staffReq:[],staffOk:[],inbox:{},inboxUn:{},st:null,
   dview:'over',stockDate:'',range:'all',from:'',to:'',grain:'day',metric:'sales',cat:'all',recTab:'sales',recSearch:'',recOutlet:'all',recMonth:'',dataset:'daily',
   outlet:lsGet('cpfs-outf','all'),sale:null,pur:null,count:null,editSale:null,editPur:null};
 const Store={
   quiet:false,
   async _save(col,obj){
+    if(S.mode==='supabase'&&S.sb){
+      const row=docToShopRow(col,obj,S.me&&S.me.id);
+      const {error}=await S.sb.from('shop_docs').upsert(row,{onConflict:'col,id'});
+      if(error)throw error;
+      const a=S.data[col],i=a.findIndex(x=>x.id===obj.id);i<0?a.push(obj):a[i]=obj;return;
+    }
     if(S.mode==='cloud'){await S.db.collection(col).doc(obj.id).set(JSON.parse(JSON.stringify(obj)));return}
     const a=S.data[col],i=a.findIndex(x=>x.id===obj.id);i<0?a.push(obj):a[i]=obj;this.persist();
   },
   async _remove(col,id){
+    if(S.mode==='supabase'&&S.sb){
+      const {error}=await S.sb.from('shop_docs').delete().eq('col',col).eq('id',id);
+      if(error)throw error;
+      S.data[col]=S.data[col].filter(x=>x.id!==id);return;
+    }
     if(S.mode==='cloud'){await S.db.collection(col).doc(id).delete();return}
     S.data[col]=S.data[col].filter(x=>x.id!==id);this.persist();
   },
@@ -61,7 +73,102 @@ const Store={
   }
 };
 function setPill(){const p=$('#syncPill');const m=S.mode;
-  p.innerHTML='<i class="dot'+(m==='cloud'||m==='file'?'':' off')+'"></i><span>'+(m==='cloud'?'Shared across devices':m==='file'?'Staff file · sends by WhatsApp':m==='local'?'This device only':'Connecting…')+'</span>'}
+  const ok=m==='cloud'||m==='supabase'||m==='file';
+  const lbl=m==='supabase'?'Cloud synced · '+(S.role==='staff'?'Staff':'Owner'):m==='cloud'?'Shared across devices':m==='file'?'Staff file · sends by WhatsApp':m==='local'?'This device only':'Connecting…';
+  p.innerHTML='<i class="dot'+(ok?'':' off')+'"></i><span>'+lbl+'</span>'}
+function getCloudCfg(){try{return JSON.parse(lsGet('cpfs-cloud-cfg','null'))}catch(e){return null}}
+function setCloudCfg(cfg){if(!cfg)lsDel('cpfs-cloud-cfg');else lsSet('cpfs-cloud-cfg',JSON.stringify(cfg))}
+let _sbMod=null;
+async function loadSupabaseClient(cfg){
+  if(!_sbMod){_sbMod=await import('https://esm.sh/@supabase/supabase-js@2')}
+  return _sbMod.createClient(cfg.url,cfg.anonKey,{auth:{persistSession:true,autoRefreshToken:true}});
+}
+function stopSupabaseRealtime(){if(S.sb&&S.sbSub){try{S.sb.removeChannel(S.sbSub)}catch(e){}S.sbSub=null}}
+async function initSupabase(cfg){
+  try{
+    const sb=await loadSupabaseClient(cfg);
+    S.sb=sb;
+    const {data:{session}}=await sb.auth.getSession();
+    if(!session){startLocal();return false}
+    await attachSupabaseSession(session);
+    return true;
+  }catch(err){console.warn('supabase init',err);startLocal();return false}
+}
+async function attachSupabaseSession(session){
+  const u=session.user;S.me={id:u.id,email:u.email||'',name:(u.user_metadata&&u.user_metadata.full_name)||u.email||'User'};
+  const {data:prof,error:pErr}=await S.sb.from('profiles').select('*').eq('id',u.id).maybeSingle();
+  if(pErr||!prof){S.sbProfile=null;startLocal();toast('Account found, waiting for Supabase schema/profile setup.');return}
+  S.sbProfile=prof;S.who=prof.full_name||S.me.name||'User';
+  if(prof.role==='owner'&&prof.active){
+    S.role='admin';S.mode='supabase';TABS=[['dash','Home'],['sales','Sales'],['purchase','Buy'],['stock','Stock'],['outlook','Outlook'],['records','Records'],['setup','Setup'],['staff','Staff']];
+    await sbLoadOwnerData();
+    sbSubscribeOwner();
+    setPill();render();
+  }else{
+    S.role='staff';S.mode='supabase';TABS=[['s_home','Home'],['s_sales','Sales'],['s_purchase','Buy'],['s_stock','Stock'],['s_hist','History']];
+    if(!TABS.some(x=>x[0]===S.tab))S.tab='s_home';
+    S.st={uid:u.id,sb:true,ok:prof.active?{status:'active',name:prof.full_name||S.me.name,outlet:prof.outlet||'any'}:{status:'waiting'},req:prof.active?null:{name:prof.full_name||S.me.name,device:'Cloud account'},main:null,stock:null,stats:null,items:[],sale:null,pur:null};
+    COLS.forEach(c=>S.loaded[c]=true);
+    if(prof.active){await sbLoadStaffCatalog();await sbLoadStaffItems()}
+    setPill();render();
+  }
+}
+async function sbLoadOwnerData(){
+  const [{data:rows,error:rErr},{data:profs},{data:subs}]=await Promise.all([
+    S.sb.from('shop_docs').select('col,id,data'),
+    S.sb.from('profiles').select('*').order('created_at',{ascending:true}),
+    S.sb.from('staff_submissions').select('*').order('created_at',{ascending:false}).limit(100)
+  ]);
+  if(rErr)throw rErr;
+  S.data=shopRowsToData(rows||[],COLS);
+  S.sbProfiles=profs||[];
+  S.sbInbox=subs||[];
+  COLS.forEach(c=>S.loaded[c]=true);
+}
+async function sbLoadStaffCatalog(){
+  const {data:rows}=await S.sb.from('staff_catalog').select('col,id,item');
+  const main={products:[],drinks:[],supplies:[]};
+  for(const r of rows||[])if(main[r.col])main[r.col].push(r.item);
+  S.st.main=main;
+  S.data.products=main.products.map(p=>({...p,bpk:0,active:p.active!==false}));
+  S.data.drinks=main.drinks.map(x=>({...x,cost:0,active:x.active!==false}));
+  S.data.supplies=main.supplies;
+}
+async function sbLoadStaffItems(){
+  const {data:subs}=await S.sb.from('staff_submissions').select('*').eq('submitted_by',S.st.uid).order('created_at',{ascending:false}).limit(60);
+  S.st.items=(subs||[]).map(x=>({id:x.id,type:x.type,staffName:x.staff_name,status:x.status,at:new Date(x.created_at).getTime(),payload:x.payload||{}}));
+}
+function sbSubscribeOwner(){
+  stopSupabaseRealtime();
+  S.sbSub=S.sb.channel('cpfs-owner-sync')
+    .on('postgres_changes',{event:'*',schema:'public',table:'shop_docs'},payload=>{
+      const ev=payload.eventType,n=payload.new,o=payload.old;
+      if(ev==='DELETE'&&o&&S.data[o.col]){S.data[o.col]=S.data[o.col].filter(x=>x.id!==o.id);softRender();return}
+      if(n&&S.data[n.col]){const obj={...(n.data||{}),id:n.id};const a=S.data[n.col],i=a.findIndex(x=>x.id===n.id);i<0?a.push(obj):a[i]=obj;softRender()}
+    })
+    .on('postgres_changes',{event:'*',schema:'public',table:'staff_submissions'},async()=>{
+      const {data:subs}=await S.sb.from('staff_submissions').select('*').order('created_at',{ascending:false}).limit(100);
+      S.sbInbox=subs||[];drawTabs();if(S.tab==='staff')softRender();
+    })
+    .on('postgres_changes',{event:'*',schema:'public',table:'profiles'},async()=>{
+      const {data:profs}=await S.sb.from('profiles').select('*').order('created_at',{ascending:true});
+      S.sbProfiles=profs||[];if(S.tab==='staff')softRender();
+    })
+    .subscribe();
+}
+async function sbPushLocalData(){
+  let local=null;try{local=JSON.parse(lsGet('cpfs-v1','null'))}catch(e){}
+  const src=local&&COLS.some(c=>Array.isArray(local[c])&&local[c].length)?local:S.data;
+  const rows=buildMigrationRows(src,COLS,S.me&&S.me.id);
+  if(!rows.length){toast('No local records to push.');return}
+  for(let i=0;i<rows.length;i+=50){
+    const {error}=await S.sb.from('shop_docs').upsert(rows.slice(i,i+50),{onConflict:'col,id'});
+    if(error)throw error;
+  }
+  await sbLoadOwnerData();
+  toast('Pushed '+rows.length+' records to Supabase Cloud!');
+  render();
+}
 function startLocal(){
   S.mode='local';let d=null;try{d=JSON.parse(lsGet('cpfs-v1','null'))}catch(e){}
   if(d)Object.assign(S.data,d);
@@ -69,6 +176,8 @@ function startLocal(){
 }
 async function connect(){
   if(window.__STAFFFILE){startStaffFile();return}
+  const cfg=getCloudCfg();
+  if(cfg&&cfg.url&&cfg.anonKey&&/^https?:$/.test(location.protocol)){await initSupabase(cfg);return}
   let db=null;try{db=await window.claude?.use?.('db')}catch(e){}
   if(!db){startLocal();return}
   S.db=db;
@@ -206,7 +315,10 @@ function watchInboxes(){
     S.inboxUn[r.id]=S.db.collection('inbox/'+r.id+'/items').onSnapshot(s=>{S.inbox[r.id]=s.docs.map(d=>({id:d.id,...d.data()}));refreshStaffTab();drawTabs();runImports()},e=>console.warn('inbox',e))}
 }
 function refreshStaffTab(){if(S.role==='admin'&&S.tab==='staff'&&ready()&&!($('#pasteBox')&&$('#pasteBox').value))render()}
-const pendingItems=()=>Object.entries(S.inbox).flatMap(([u,a])=>a.filter(i=>i.status==='pending').map(i=>({...i,uid:u})));
+const pendingItems=()=>{
+  if(S.mode==='supabase')return (S.sbInbox||[]).filter(i=>i.status==='pending').map(i=>({...i,uid:i.submitted_by,staffName:i.staff_name,at:new Date(i.created_at).getTime()}));
+  return Object.entries(S.inbox).flatMap(([u,a])=>a.filter(i=>i.status==='pending').map(i=>({...i,uid:u})));
+};
 const isDupSale=it=>it.type==='sale'&&S.data.sales.some(s=>s.date===(it.payload||{}).date&&(s.outlet||OUTLETS[0])===(it.payload||{}).outlet&&s.id!=='s_'+it.id);
 function catalogData(){
   const by=(a,b)=>a.id.localeCompare(b.id);
@@ -326,6 +438,7 @@ async function staffSet(uid,patch,action){
   logAudit(action,'staffok',uid,old,nu);
 }
 function vStaff(v){
+  if(S.mode==='supabase'){vStaffSupabase(v);return}
   const LOCAL=S.mode!=='cloud';S.staffReq=S.staffReq||[];S.staffOk=S.staffOk||[];S.inbox=S.inbox||{};
   const st=S.data.settings.find(x=>x.id==='staff')||{},auto=st.autoImport!==false;
   const ids=[...new Set([...S.staffReq.map(x=>x.id),...S.staffOk.map(x=>x.id)])];
@@ -400,6 +513,42 @@ const guessDevice=()=>{const u=navigator.userAgent;return /iPhone/.test(u)?'iPho
 const sdKey=k=>'cpfs-sd-'+k+'-'+(S.st&&S.st.uid||'');
 function sdLoad(k,def){try{const o=JSON.parse(lsGet(sdKey(k),'null'));if(o)return o}catch(e){}return def}
 function sdSave(k,o){lsSet(sdKey(k),JSON.stringify(o))}
+function vStaffSupabase(v){
+  const profs=(S.sbProfiles||[]).filter(p=>p.role!=='owner');
+  const pend=(S.sbInbox||[]).filter(i=>i.status==='pending');
+  const recent=(S.sbInbox||[]).filter(i=>i.status!=='pending').slice(0,12);
+  v.innerHTML=`<h2>Cloud staff &amp; inbox (Supabase)</h2>
+  <div class="card"><b>How to add staff</b><div class="note" style="margin:6px 0 0">Ask staff to open the app, go to <b>Setup → Cloud Sync</b>, and create an account with their email. They appear below as <b>Waiting</b> until you approve them and assign their outlet. Postgres RLS ensures they never see profit, buy prices, or owner withdrawals.</div></div>
+  <div class="card sec"><h2>Staff accounts (${profs.length})</h2>${profs.length?profs.map(p=>`<div class="srow"><div class="row" style="gap:8px"><b>${esc(p.full_name||p.email||'Staff')}</b><span class="tag ${p.active?'ok':'low'}">${p.active?'Active':'Waiting / Blocked'}</span><span class="sp"></span><span class="small muted">${esc(p.email||'')}</span></div>
+   <div class="row" style="gap:8px;margin-top:6px"><select data-sbout="${p.id}" style="width:auto;flex:1;min-width:130px"><option value="any" ${p.outlet==='any'?'selected':''}>Any outlet</option>${OUTLETS.map(x=>`<option ${p.outlet===x?'selected':''}>${x}</option>`).join('')}</select>
+   ${p.active?`<button class="btn sm danger" data-act="sbBlock" data-id="${p.id}">Block</button>`:`<button class="btn sm pri" data-act="sbApprove" data-id="${p.id}">Approve</button>`}</div></div>`).join(''):'<div class="empty">No staff accounts signed up yet.</div>'}</div>
+  <div class="card sec"><h2>Entries waiting (${pend.length})</h2>${pend.length?pend.map(it=>`<div class="srow"><div class="row" style="gap:8px"><b>${esc(it.staff_name||'Staff')}</b><span class="sp"></span><span class="small muted">${fmtAt(new Date(it.created_at).getTime())}</span></div>
+   <div>${it.type==='sale'?'Sales':'Purchase'} · ${esc(it.outlet||'')} · ${dlong(it.entry_date||today())}</div>
+   <div class="row" style="gap:8px;margin-top:6px"><button class="btn sm pri" data-act="sbImp" data-id="${it.id}">Approve &amp; add</button><button class="btn sm danger" data-act="sbRej" data-id="${it.id}">Reject</button></div></div>`).join(''):'<div class="empty">Nothing waiting.</div>'}
+   ${recent.length?`<div class="small muted" style="margin:10px 0 4px">Recently handled</div>${recent.map(it=>`<div class="orow"><span>${esc(it.staff_name||'Staff')} · ${it.type==='sale'?'Sales':'Purchase'} · ${esc(it.outlet)} · ${dlong(it.entry_date||today())}</span><span class="tag ${it.status==='imported'?'ok':'out'}">${it.status==='imported'?'Added':'Rejected'}</span></div>`).join('')}`:''}</div>`;
+  v.onchange=async e=>{
+    if(e.target.dataset.sbout){const {error}=await S.sb.from('profiles').update({outlet:e.target.value,updated_at:new Date().toISOString()}).eq('id',e.target.dataset.sbout);if(error)toast(error.message);else toast('Outlet saved')}
+  };
+  v.onclick=async e=>{const b=e.target.closest('[data-act]');if(!b)return;const a=b.dataset.act,id=b.dataset.id;
+    try{
+      if(a==='sbApprove'||a==='sbBlock'){
+        const active=a==='sbApprove';const {error}=await S.sb.from('profiles').update({active,updated_at:new Date().toISOString()}).eq('id',id);if(error)throw error;
+        const p=S.sbProfiles.find(x=>x.id===id);if(p)p.active=active;toast(active?'Staff approved':'Staff blocked');render();
+      }
+      if(a==='sbImp'||a==='sbRej'){
+        const it=(S.sbInbox||[]).find(x=>x.id===id);if(!it)return;b.disabled=true;
+        if(a==='sbImp'){
+          const m=await importEntry('manual',{id:'sb_'+id,type:it.type,staffName:it.staff_name||'Staff',payload:it.payload||{}});
+          await S.sb.from('staff_submissions').update({status:'imported',reviewed_by:S.me.id,reviewed_at:new Date().toISOString()}).eq('id',id);
+          it.status='imported';toast('Added: '+m);render();
+        }else{
+          await S.sb.from('staff_submissions').update({status:'rejected',reviewed_by:S.me.id,reviewed_at:new Date().toISOString()}).eq('id',id);
+          it.status='rejected';toast('Rejected');render();
+        }
+      }
+    }catch(err){b.disabled=false;toast(err.message||'Could not update')}
+  };
+}
 function startStaff(){
   S.role='staff';S.mode='cloud';TABS=STAFFTABS;if(!TABS.some(x=>x[0]===S.tab))S.tab='s_home';
   S.st={uid:S.me&&S.me.id,ok:undefined,req:undefined,main:null,stock:null,items:[],sale:null,pur:null};
@@ -461,6 +610,11 @@ function sendFailCard(type,eid,payload){return codeCard({id:eid,type,staffName:S
 async function sdSubmit(type,eid,payload,btn){
   const ok=S.st.ok;
   if(S.st.file){const it={id:eid,type,staffName:ok.name,status:'sent',at:Date.now(),payload};S.st.items.unshift(it);try{lsSet('cpfs-file-items',JSON.stringify(S.st.items.slice(0,80)))}catch(e){}S.st.showCode=eid;return true}
+  if(S.st.sb&&S.sb){
+    const {error}=await S.sb.from('staff_submissions').insert({id:eid,type,outlet:payload.outlet||OUTLETS[0],entry_date:payload.date||today(),staff_name:ok.name||'Staff',payload,status:'pending',submitted_by:S.st.uid});
+    if(error){btn.disabled=false;toast('Could not send: '+error.message);return false}
+    await sbLoadStaffItems();return true;
+  }
   try{
     await S.db.doc('inbox/'+S.st.uid+'/items/'+eid).set({type,staffName:ok.name,status:'pending',at:Date.now(),payload});
     return true;
@@ -1098,7 +1252,8 @@ function vSetup(v){
   ${dk.map(d=>`<tr><td><input data-col="drinks" data-id="${d.id}" data-f="name" data-t="s" value="${esc(d.name)}" style="width:210px;min-height:36px;padding:5px 8px"></td><td>${inp('drinks',d.id,'sell',d.sell,72)}</td><td>${inp('drinks',d.id,'cost',d.cost,72)}</td><td>${inp('drinks',d.id,'minQty',d.minQty??0,64)}</td><td><input type="checkbox" data-col="drinks" data-id="${d.id}" data-f="active" ${d.active!==false?'checked':''} style="width:20px;min-height:0"></td><td><button class="btn sm danger" data-act="delItem" data-col="drinks" data-id="${d.id}">Remove</button></td></tr>`).join('')}</tbody></table></div>
   <div class="note">Please verify buy costs and reorder levels before starting daily entries.</div>
   <div class="row" style="margin-top:8px"><button class="btn" data-act="addDrink">Add drink</button></div>
-  <h2 class="sec">Backup and restore</h2><div class="card"><div class="row"><button class="btn pri" data-act="backup">Download backup (JSON)</button><label class="btn" style="display:inline-flex;align-items:center;cursor:pointer">Restore backup (JSON)<input type="file" id="restoreFile" accept=".json,application/json" hidden></label></div><div class="note">Always download a backup before restoring. Restoring replaces all current records on this device. Never commit backup JSON files to GitHub.</div><div id="restoreBox" class="draft-bar" style="margin-top:10px" hidden></div></div>`;
+  <h2 class="sec">Backup and restore</h2><div class="card"><div class="row"><button class="btn pri" data-act="backup">Download backup (JSON)</button><label class="btn" style="display:inline-flex;align-items:center;cursor:pointer">Restore backup (JSON)<input type="file" id="restoreFile" accept=".json,application/json" hidden></label></div><div class="note">Always download a backup before restoring. Restoring replaces all current records on this device. Never commit backup JSON files to GitHub.</div><div id="restoreBox" class="draft-bar" style="margin-top:10px" hidden></div></div>
+  ${cloudSetupHtml()}`;
   v.onchange=async e=>{const t=e.target;
     try{
       if(t.id==='restoreFile'&&t.files[0]){
@@ -1127,12 +1282,46 @@ function vSetup(v){
     if(b.dataset.act==='confirmRestore'&&S.pendingRestore){
       b.disabled=true;b.textContent='Restoring…';const pr=S.pendingRestore;S.pendingRestore=null;
       try{
-        if(S.mode==='cloud'){Store.quiet=true;try{for(const c of COLS){for(const old of S.data[c])await Store._remove(c,old.id);for(const obj of pr[c])await Store._save(c,obj)}}finally{Store.quiet=false}}
+        if(S.mode==='cloud'||S.mode==='supabase'){Store.quiet=true;try{for(const c of COLS){for(const old of S.data[c])await Store._remove(c,old.id);for(const obj of pr[c])await Store._save(c,obj)}}finally{Store.quiet=false}}
         else{for(const c of COLS)S.data[c]=pr[c];Store.persist()}
         toast('Backup restored successfully');render();
       }catch(err){b.disabled=false;toast('Could not restore: '+(err.message||'error'))}
     }
+    if(b.dataset.act==='sbSaveCfg'){
+      const check=validateSupabaseConfig({url:($('#sbUrl')||{}).value,anonKey:($('#sbKey')||{}).value});
+      if(!check.ok){toast(check.error);return}
+      setCloudCfg(check.config);b.disabled=true;b.textContent='Connecting…';
+      try{S.sb=await loadSupabaseClient(check.config);toast('Supabase config saved. Sign in below.');render()}catch(err){toast('Could not load Supabase SDK: '+(err.message||'check network'));render()}
+    }
+    if(b.dataset.act==='sbClearCfg'){armDelete(b,async()=>{stopSupabaseRealtime();if(S.sb){try{await S.sb.auth.signOut()}catch(x){}}S.sb=null;S.sbProfile=null;setCloudCfg(null);startLocal();toast('Switched to local mode')})}
+    if(b.dataset.act==='sbSignIn'||b.dataset.act==='sbSignUp'){
+      const cfg=getCloudCfg();if(!cfg){toast('Save Supabase config first');return}
+      const email=(($('#sbEmail')||{}).value||'').trim(),password=(($('#sbPass')||{}).value||'');
+      if(!email||password.length<6){toast('Enter valid email and password (6+ chars)');return}
+      b.disabled=true;
+      try{
+        if(!S.sb)S.sb=await loadSupabaseClient(cfg);
+        const fn=b.dataset.act==='sbSignUp'?S.sb.auth.signUp({email,password}):S.sb.auth.signInWithPassword({email,password});
+        const {data,error}=await fn;if(error)throw error;
+        if(data.session){await attachSupabaseSession(data.session);toast('Connected to Supabase Cloud!')}
+        else{toast('Account created! Check your email or sign in.');b.disabled=false}
+      }catch(err){b.disabled=false;toast(err.message||'Auth failed')}
+    }
+    if(b.dataset.act==='sbSignOut'){stopSupabaseRealtime();if(S.sb){try{await S.sb.auth.signOut()}catch(x){}}S.sbProfile=null;startLocal();toast('Signed out (local mode)')}
+    if(b.dataset.act==='sbPush'){b.disabled=true;b.textContent='Syncing…';try{await sbPushLocalData()}catch(err){b.disabled=false;b.textContent='Push local data to Cloud';toast('Sync failed: '+(err.message||'error'))}}
     if(b.dataset.act==='backup'){const j=JSON.stringify(S.data,null,1);try{await saveFile('cp-five-star-backup-'+today()+'.json',j,'application/json');toast('Backup saved')}catch(err){toast('Download is not available here')}}};
+}
+function cloudSetupHtml(){
+  const cfg=getCloudCfg()||{url:'',anonKey:''};
+  const connected=S.mode==='supabase'&&S.sbProfile;
+  return `<h2 class="sec">Cloud Sync (Supabase — optional)</h2><div class="card">
+   <div class="note" style="margin:0 0 10px">Connect your free Supabase project for real login, owner/staff role security (RLS), and live multi-device sync across phones. Setup guide: <b>docs/SUPABASE-bn.md</b>. Only use the public <b>anon</b> key (never <code>service_role</code>).</div>
+   <div class="fgrid"><label class="f">Project URL<input id="sbUrl" placeholder="https://xxxx.supabase.co" value="${esc(cfg.url)}"></label><label class="f">Public Anon Key<input id="sbKey" type="password" placeholder="eyJ..." value="${esc(cfg.anonKey)}"></label></div>
+   <div class="row" style="margin-top:8px"><button type="button" class="btn" data-act="sbSaveCfg">Save config</button>${cfg.url?'<button type="button" class="btn danger" data-act="sbClearCfg">Disconnect</button>':''}</div>
+   ${connected?`<div class="draft-bar" style="margin-top:12px;background:var(--good-soft);border-color:var(--good)"><span>Signed in as <b>${esc(S.me.email||S.who)}</b> (${esc(S.sbProfile.role)})</span><span class="sp"></span>${S.role==='admin'?'<button type="button" class="btn sm pri" data-act="sbPush">Push local data to Cloud</button>':''}<button type="button" class="btn sm" data-act="sbSignOut">Sign out</button></div>`:
+   cfg.url?`<div class="fgrid" style="margin-top:12px"><label class="f">Email<input id="sbEmail" type="email" placeholder="owner@example.com"></label><label class="f">Password<input id="sbPass" type="password" placeholder="Min 6 characters"></label></div>
+   <div class="row" style="margin-top:8px"><button type="button" class="btn pri" data-act="sbSignIn">Sign in</button><button type="button" class="btn" data-act="sbSignUp">Create account</button></div>`:''}
+  </div>`;
 }
 
 connect();render();
