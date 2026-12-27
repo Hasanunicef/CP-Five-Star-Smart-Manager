@@ -1,15 +1,23 @@
+// Public client configuration for the live Supabase project.
+// Publishable keys (`sb_publishable_...`) are designed to be shipped in browser apps;
+// all database access is strictly enforced by Postgres Row Level Security (RLS).
+export const DEFAULT_CLOUD_CONFIG = {
+  url: 'https://wqqgrhehpyeqixvsjspb.supabase.co',
+  anonKey: 'sb_publishable_voaKk_KCPLPY4DtZ3eCSNQ_BZSqRgI0'
+};
+
 export function validateSupabaseConfig(cfg) {
   const url = String((cfg && cfg.url) || '').trim().replace(/\/+$/, '');
   const anonKey = String((cfg && cfg.anonKey) || '').trim();
-  if (!url && !anonKey) return { ok: false, error: 'Enter both Project URL and Anon Key.' };
+  if (!url && !anonKey) return { ok: false, error: 'Enter both Project URL and Publishable Key.' };
   if (!/^https:\/\/[a-z0-9-]+\.[a-z0-9.-]+$/i.test(url)) {
     return { ok: false, error: 'Project URL must start with https:// (e.g. https://xyz.supabase.co).' };
   }
   if (anonKey.length < 20) {
-    return { ok: false, error: 'Anon Key looks too short. Copy the public anon key from Supabase Settings -> API.' };
+    return { ok: false, error: 'Key looks too short. Copy the public publishable key from Supabase API Keys.' };
   }
-  if (/service_role/i.test(anonKey)) {
-    return { ok: false, error: 'Never use the service_role key in the browser! Use the public anon key.' };
+  if (/service_role/i.test(anonKey) || /^sb_secret_/i.test(anonKey)) {
+    return { ok: false, error: 'Never use a secret or service_role key in the browser! Use the publishable key.' };
   }
   return { ok: true, config: { url, anonKey } };
 }

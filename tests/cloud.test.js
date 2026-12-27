@@ -2,21 +2,28 @@ import { describe, expect, it } from 'vitest';
 import { COLS } from '../src/data/constants.js';
 import {
   buildMigrationRows,
+  DEFAULT_CLOUD_CONFIG,
   docToShopRow,
   shopRowsToData,
   validateSupabaseConfig
 } from '../src/lib/cloud.js';
 
 describe('supabase cloud helpers', () => {
-  it('validates Supabase Project URL and public anon key safely', () => {
+  it('ships valid public default cloud config without secret keys', () => {
+    expect(validateSupabaseConfig(DEFAULT_CLOUD_CONFIG).ok).toBe(true);
+    expect(DEFAULT_CLOUD_CONFIG.anonKey).toMatch(/^sb_publishable_/);
+  });
+
+  it('validates Supabase Project URL and public publishable key safely', () => {
     expect(validateSupabaseConfig({ url: '', anonKey: '' }).ok).toBe(false);
     expect(validateSupabaseConfig({ url: 'http://bad.supabase.co', anonKey: 'a'.repeat(30) }).ok).toBe(false);
     expect(validateSupabaseConfig({ url: 'https://demo.supabase.co', anonKey: 'short' }).ok).toBe(false);
     expect(validateSupabaseConfig({ url: 'https://demo.supabase.co', anonKey: 'service_role_' + 'x'.repeat(30) }).ok).toBe(false);
+    expect(validateSupabaseConfig({ url: 'https://demo.supabase.co', anonKey: 'sb_secret_' + 'x'.repeat(30) }).ok).toBe(false);
 
     const valid = validateSupabaseConfig({
       url: 'https://my-shop.supabase.co/',
-      anonKey: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.sample'
+      anonKey: 'sb_publishable_1234567890abcdefghij'
     });
     expect(valid.ok).toBe(true);
     expect(valid.config.url).toBe('https://my-shop.supabase.co');

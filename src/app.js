@@ -2,7 +2,7 @@ import { SEED } from './data/seed.js';
 import { CASHF, CHANNELS, COLS, DAYS, DEFSUP, EXP, MAX_AUDIT, OUTLETS } from './data/constants.js';
 import { bucket, bucketLabel, csvCell, dlong, esc, fmtLocalDT, fromB64, inRange, iso, money, niceStep, num, packs, pct, pd, safePpk, short, toB64, today, uid } from './lib/utils.js';
 import { calcPur, computeChannelStats, computeCostModel, computeCostSections, computeDrinksStock, computeOutItems, computeOwnerModel, computeProductStats, computeSale, computeStock, projectMonth } from './lib/calc.js';
-import { buildMigrationRows, docToShopRow, shopRowsToData, validateSupabaseConfig } from './lib/cloud.js';
+import { buildMigrationRows, DEFAULT_CLOUD_CONFIG, docToShopRow, shopRowsToData, validateSupabaseConfig } from './lib/cloud.js';
 
 let TABS=[['dash','Home'],['sales','Sales'],['purchase','Buy'],['stock','Stock'],['outlook','Outlook'],['records','Records'],['setup','Setup'],['staff','Staff']];
 const $=(s,r=document)=>r.querySelector(s);
@@ -76,8 +76,15 @@ function setPill(){const p=$('#syncPill');const m=S.mode;
   const ok=m==='cloud'||m==='supabase'||m==='file';
   const lbl=m==='supabase'?'Cloud synced · '+(S.role==='staff'?'Staff':'Owner'):m==='cloud'?'Shared across devices':m==='file'?'Staff file · sends by WhatsApp':m==='local'?'This device only':'Connecting…';
   p.innerHTML='<i class="dot'+(ok?'':' off')+'"></i><span>'+lbl+'</span>'}
-function getCloudCfg(){try{return JSON.parse(lsGet('cpfs-cloud-cfg','null'))}catch(e){return null}}
-function setCloudCfg(cfg){if(!cfg)lsDel('cpfs-cloud-cfg');else lsSet('cpfs-cloud-cfg',JSON.stringify(cfg))}
+function getCloudCfg(){
+  if(lsGet('cpfs-cloud-off','')==='1')return null;
+  try{const custom=JSON.parse(lsGet('cpfs-cloud-cfg','null'));if(custom&&custom.url&&custom.anonKey)return custom}catch(e){}
+  return DEFAULT_CLOUD_CONFIG&&DEFAULT_CLOUD_CONFIG.url&&DEFAULT_CLOUD_CONFIG.anonKey?DEFAULT_CLOUD_CONFIG:null;
+}
+function setCloudCfg(cfg){
+  if(!cfg){lsDel('cpfs-cloud-cfg');lsSet('cpfs-cloud-off','1')}
+  else{lsDel('cpfs-cloud-off');lsSet('cpfs-cloud-cfg',JSON.stringify(cfg))}
+}
 let _sbMod=null;
 async function loadSupabaseClient(cfg){
   if(!_sbMod){_sbMod=await import('https://esm.sh/@supabase/supabase-js@2')}
@@ -246,9 +253,14 @@ async function saveFile(name,data,mime){
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data],{type:mime||'text/plain'}));a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1500);
 }
 function seedBanner(){
-  if(S.data.sales.length||S.data.products.length)return'';
-  return `<div class="banner"><h3>Start with a sample menu</h3><p class="muted" style="margin:4px 0 10px">Loads a starter list of CP products, drinks and supplies with example prices. Change the names and prices in Setup. No sales or purchase data is included.</p><button class="btn pri" data-act="seed">Load sample menu</button></div>`;
+  const cloudCfg=getCloudCfg();
+  const cloudBanner=cloudCfg&&S.mode==='local'&&/^https?:$/.test(location.protocol)?`<div class="draft-bar" style="background:var(--accent-soft);border-color:var(--accent)"><span><b>Cloud Sync is ready!</b> Sign in to sync sales, stock &amp; profit live across all devices.</span><span class="sp"></span><button type="button" class="btn sm pri" data-act="goCloudLogin">Sign in / Create account</button></div>`:'';
+  if(S.data.sales.length||S.data.products.length)return cloudBanner;
+  return cloudBanner+`<div class="banner"><h3>Start with a sample menu</h3><p class="muted" style="margin:4px 0 10px">Loads a starter list of CP products, drinks and supplies with example prices. Change the names and prices in Setup. No sales or purchase data is included.</p><button class="btn pri" data-act="seed">Load sample menu</button></div>`;
 }
+document.addEventListener('click',e=>{
+  if(e.target.closest('[data-act="goCloudLogin"]')){go('setup');setTimeout(()=>{const el=$('#sbEmail');if(el)el.scrollIntoView({behavior:'smooth',block:'center'})},80)}
+});
 document.addEventListener('click',async e=>{
   const b=e.target.closest('[data-act="seed"]');if(!b)return;
   b.disabled=true;b.textContent='Loading…';
@@ -1296,15 +1308,15 @@ function vSetup(v){
     if(b.dataset.act==='sbClearCfg'){armDelete(b,async()=>{stopSupabaseRealtime();if(S.sb){try{await S.sb.auth.signOut()}catch(x){}}S.sb=null;S.sbProfile=null;setCloudCfg(null);startLocal();toast('Switched to local mode')})}
     if(b.dataset.act==='sbSignIn'||b.dataset.act==='sbSignUp'){
       const cfg=getCloudCfg();if(!cfg){toast('Save Supabase config first');return}
-      const email=(($('#sbEmail')||{}).value||'').trim(),password=(($('#sbPass')||{}).value||'');
+      const email=(($('#sbEmail')||{}).value||'').trim(),password=(($('#sbPass')||{}).value||''),fullName=(($('#sbName')||{}).value||'').trim();
       if(!email||password.length<6){toast('Enter valid email and password (6+ chars)');return}
       b.disabled=true;
       try{
         if(!S.sb)S.sb=await loadSupabaseClient(cfg);
-        const fn=b.dataset.act==='sbSignUp'?S.sb.auth.signUp({email,password}):S.sb.auth.signInWithPassword({email,password});
+        const fn=b.dataset.act==='sbSignUp'?S.sb.auth.signUp({email,password,options:fullName?{data:{full_name:fullName}}:undefined}):S.sb.auth.signInWithPassword({email,password});
         const {data,error}=await fn;if(error)throw error;
         if(data.session){await attachSupabaseSession(data.session);toast('Connected to Supabase Cloud!')}
-        else{toast('Account created! Check your email or sign in.');b.disabled=false}
+        else{toast('Account created! Confirm your email, then sign in.');b.disabled=false}
       }catch(err){b.disabled=false;toast(err.message||'Auth failed')}
     }
     if(b.dataset.act==='sbSignOut'){stopSupabaseRealtime();if(S.sb){try{await S.sb.auth.signOut()}catch(x){}}S.sbProfile=null;startLocal();toast('Signed out (local mode)')}
@@ -1313,14 +1325,17 @@ function vSetup(v){
 }
 function cloudSetupHtml(){
   const cfg=getCloudCfg()||{url:'',anonKey:''};
+  const isDefault=DEFAULT_CLOUD_CONFIG&&cfg.url===DEFAULT_CLOUD_CONFIG.url;
   const connected=S.mode==='supabase'&&S.sbProfile;
-  return `<h2 class="sec">Cloud Sync (Supabase — optional)</h2><div class="card">
-   <div class="note" style="margin:0 0 10px">Connect your free Supabase project for real login, owner/staff role security (RLS), and live multi-device sync across phones. Setup guide: <b>docs/SUPABASE-bn.md</b>. Only use the public <b>anon</b> key (never <code>service_role</code>).</div>
-   <div class="fgrid"><label class="f">Project URL<input id="sbUrl" placeholder="https://xxxx.supabase.co" value="${esc(cfg.url)}"></label><label class="f">Public Anon Key<input id="sbKey" type="password" placeholder="eyJ..." value="${esc(cfg.anonKey)}"></label></div>
-   <div class="row" style="margin-top:8px"><button type="button" class="btn" data-act="sbSaveCfg">Save config</button>${cfg.url?'<button type="button" class="btn danger" data-act="sbClearCfg">Disconnect</button>':''}</div>
-   ${connected?`<div class="draft-bar" style="margin-top:12px;background:var(--good-soft);border-color:var(--good)"><span>Signed in as <b>${esc(S.me.email||S.who)}</b> (${esc(S.sbProfile.role)})</span><span class="sp"></span>${S.role==='admin'?'<button type="button" class="btn sm pri" data-act="sbPush">Push local data to Cloud</button>':''}<button type="button" class="btn sm" data-act="sbSignOut">Sign out</button></div>`:
-   cfg.url?`<div class="fgrid" style="margin-top:12px"><label class="f">Email<input id="sbEmail" type="email" placeholder="owner@example.com"></label><label class="f">Password<input id="sbPass" type="password" placeholder="Min 6 characters"></label></div>
-   <div class="row" style="margin-top:8px"><button type="button" class="btn pri" data-act="sbSignIn">Sign in</button><button type="button" class="btn" data-act="sbSignUp">Create account</button></div>`:''}
+  return `<h2 class="sec">Cloud Sync (Supabase)</h2><div class="card">
+   <div class="note" style="margin:0 0 10px">${cfg.url?(isDefault?'Connected to your live <b>Beach Cafe Supabase Cloud</b> project. Sign in on any device to sync live.':'Connected to custom Supabase project.'):'Connect a Supabase project for real login, owner/staff role security (RLS), and live multi-device sync.'} Setup guide: <b>docs/SUPABASE-bn.md</b>.</div>
+   ${connected?`<div class="draft-bar" style="margin-top:4px;background:var(--good-soft);border-color:var(--good)"><span>Signed in as <b>${esc(S.me.email||S.who)}</b> (${esc(S.sbProfile.role)})</span><span class="sp"></span>${S.role==='admin'?'<button type="button" class="btn sm pri" data-act="sbPush">Push local data to Cloud</button>':''}<button type="button" class="btn sm" data-act="sbSignOut">Sign out</button></div>`:
+   cfg.url?`<div class="fgrid" style="margin-top:4px"><label class="f">Full name (for sign up)<input id="sbName" placeholder="e.g. Md. Hasan Miah"></label><label class="f">Email<input id="sbEmail" type="email" placeholder="owner@example.com"></label><label class="f">Password<input id="sbPass" type="password" placeholder="Min 6 characters"></label></div>
+   <div class="row" style="margin-top:8px"><button type="button" class="btn pri" data-act="sbSignIn">Sign in</button><button type="button" class="btn" data-act="sbSignUp">Create account</button></div>
+   <div class="note">First account ever created becomes <b>Owner</b> (active immediately). Any later account starts as <b>Staff</b> waiting for owner approval in the Staff tab.</div>`:''}
+   <details style="margin-top:12px" ${cfg.url?'':'open'}><summary class="small muted" style="cursor:pointer">Advanced: Supabase project settings</summary>
+   <div class="fgrid" style="margin-top:8px"><label class="f">Project URL<input id="sbUrl" placeholder="https://xxxx.supabase.co" value="${esc(cfg.url)}"></label><label class="f">Publishable Key<input id="sbKey" type="password" placeholder="sb_publishable_..." value="${esc(cfg.anonKey)}"></label></div>
+   <div class="row" style="margin-top:8px"><button type="button" class="btn sm" data-act="sbSaveCfg">Save config</button>${cfg.url?'<button type="button" class="btn sm danger" data-act="sbClearCfg">Use offline only</button>':''}</div></details>
   </div>`;
 }
 

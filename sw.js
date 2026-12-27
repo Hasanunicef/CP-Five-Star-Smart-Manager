@@ -1,5 +1,5 @@
 /* CP Five Star Smart Manager — lightweight offline cache */
-const CACHE = 'cpfs-v1';
+const CACHE = 'cpfs-v2';
 const ASSETS = ['./', './index.html', './manifest.json', './icon.svg'];
 
 self.addEventListener('install', event => {
