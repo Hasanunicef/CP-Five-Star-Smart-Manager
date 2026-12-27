@@ -1,0 +1,11 @@
+{
+  "name": "cp-five-star-smart-manager",
+  "version": "1.0.0",
+  "description": "Single-file shop management app for a Beach Cafe franchise outlet",
+  "private": true,
+  "license": "MIT",
+  "author": "Md. Hasan Miah",
+  "scripts": {
+    "start": "npx --yes http-server . -p 8080 -c-1"
+  }
+}

@@ -25,10 +25,14 @@ Developed by **Md. Hasan Miah**. Built with Claude (Anthropic).
 2. Open it in Chrome or Edge (phone or computer).
 3. Press **Load sample menu**, then change names and prices in **Setup**.
 
+### Develop in GitHub Codespaces
+
+Open the repository > **Code > Codespaces > Create codespace on main**. The dev container runs `npm start` and previews the app on port 8080. Full steps in Bengali: `docs/CODESPACES-bn.md`.
+
 ### Publish with GitHub Pages
 
-1. Create a new repository and upload these files.
-2. Go to **Settings > Pages**, choose **Deploy from a branch**, branch `main`, folder `/ (root)`.
+1. Push these files to `main` (the `.github/workflows/pages.yml` workflow deploys `index.html`).
+2. Go to **Settings > Pages** and set **Source** to **GitHub Actions**.
 3. Your app opens at `https://<username>.github.io/<repository>/`.
 
 ## Where the data is stored
@@ -65,6 +69,9 @@ Because of this:
 ## Files
 
 - `index.html`: the whole app
+- `package.json`, `.devcontainer/`: Codespaces preview (`npm start`)
+- `.github/workflows/pages.yml`: GitHub Pages deployment
+- `docs/CODESPACES-bn.md`: Bengali Codespaces guide
 - `docs/GUIDE-bn.md`: Bengali user guide
 - `LICENSE`: MIT
 

@@ -6,5 +6,6 @@ CPFS-*
 CP-Five-Star-Staff-Entry.html
 .DS_Store
 
-# Allow devcontainer config for GitHub Codespaces
+# Allow project config files
+!package.json
 !.devcontainer/devcontainer.json
