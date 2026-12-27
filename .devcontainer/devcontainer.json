@@ -1,0 +1,22 @@
+{
+  "name": "CP Five Star Smart Manager",
+  "image": "mcr.microsoft.com/devcontainers/base:ubuntu",
+  "forwardPorts": [8000],
+  "portsAttributes": {
+    "8000": {
+      "label": "App Preview",
+      "onAutoForward": "openPreview"
+    }
+  },
+  "postAttachCommand": "python3 -m http.server 8000",
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "ritwickdey.LiveServer"
+      ],
+      "settings": {
+        "liveServer.settings.donotShowInfoMsg": true
+      }
+    }
+  }
+}

@@ -1,0 +1,10 @@
+# Never commit real shop data
+*.json
+*.csv
+*.xlsx
+CPFS-*
+CP-Five-Star-Staff-Entry.html
+.DS_Store
+
+# Allow devcontainer config for GitHub Codespaces
+!.devcontainer/devcontainer.json
