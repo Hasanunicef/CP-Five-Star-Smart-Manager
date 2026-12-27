@@ -1,11 +1,28 @@
 {
   "name": "cp-five-star-smart-manager",
-  "version": "1.0.0",
-  "description": "Single-file shop management app for a Beach Cafe franchise outlet",
+  "version": "1.2.0",
+  "description": "Single-file shop management app for a Beach Café franchise outlet (Kolatoli, Cox's Bazar)",
   "private": true,
+  "type": "module",
   "license": "MIT",
   "author": "Md. Hasan Miah",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Hasanunicef/CP-Five-Star-Smart-Manager.git"
+  },
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
-    "start": "npx --yes http-server . -p 8080 -c-1"
+    "start": "npx --yes http-server . -p 8080 -c-1",
+    "build": "node scripts/build.mjs",
+    "build:check": "node scripts/build.mjs --check",
+    "test": "vitest",
+    "test:run": "vitest run",
+    "lint": "eslint src scripts tests"
+  },
+  "devDependencies": {
+    "eslint": "^9.18.0",
+    "vitest": "^2.1.8"
   }
 }

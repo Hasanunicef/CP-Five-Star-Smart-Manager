@@ -18,7 +18,13 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
-      - run: |
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Verify single-file build matches src/
+        run: node scripts/build.mjs --check
+      - name: Prepare Pages artifact
+        run: |
           mkdir -p _site
           cp index.html manifest.json sw.js icon.svg _site/
       - uses: actions/configure-pages@v5

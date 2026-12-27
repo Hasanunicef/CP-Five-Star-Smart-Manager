@@ -148,48 +148,469 @@ td.rem{background:var(--accent-soft)}
 <div id="toast" class="toast" hidden></div>
 
 <script>
-/*__SEED_START__*/const SEED={"products":[{"id":"p01","name":"Crispy Chicken","ppk":8.0,"bpk":580.0,"spk":880.0,"spc":110.0},{"id":"p02","name":"Drum Stick","ppk":10.0,"bpk":670.0,"spk":1100.0,"spc":110.0},{"id":"p03","name":"Hot & Crispy","ppk":8.0,"bpk":580.0,"spk":880.0,"spc":110.0},{"id":"p04","name":"Mexican Wings","ppk":6.0,"bpk":460.0,"spk":720.0,"spc":120.0},{"id":"p05","name":"Spicy Max","ppk":8.0,"bpk":605.0,"spk":880.0,"spc":110.0},{"id":"p06","name":"Hot Wings","ppk":5.0,"bpk":438.0,"spk":600.0,"spc":120.0},{"id":"p07","name":"Karaage Chicken","ppk":8.0,"bpk":765.0,"spk":1040.0,"spc":130.0},{"id":"p08","name":"Chicken Ball","ppk":24.0,"bpk":460.0,"spk":720.0,"spc":30.0},{"id":"p09","name":"Chicken Sausage","ppk":33.0,"bpk":580.0,"spk":825.0,"spc":25.0},{"id":"p10","name":"Chicken Nugget","ppk":5.0,"bpk":348.0,"spk":500.0,"spc":100.0},{"id":"p11","name":"CP Lollipop Bologna","ppk":13.0,"bpk":508.0,"spk":780.0,"spc":60.0},{"id":"p12","name":"Chicken Fried Rice","ppk":1.0,"bpk":115.0,"spk":140.0,"spc":140.0},{"id":"p13","name":"Ready-Spicy Max Burger-ready","ppk":1.0,"bpk":82.0,"spk":100.0,"spc":100.0},{"id":"p14","name":"CP Five Star Burger","ppk":10.0,"bpk":610.0,"spk":1500.0,"spc":150.0},{"id":"p15","name":"Pop Stick","ppk":10.0,"bpk":865.0,"spk":1200.0,"spc":120.0},{"id":"p16","name":"Chicken Wrap","ppk":8.0,"bpk":660.0,"spk":960.0,"spc":120.0},{"id":"p17","name":"Chicken Katsu","ppk":10.0,"bpk":825.0,"spk":1200.0,"spc":120.0},{"id":"p18","name":"Chicken Sandwich","ppk":1.0,"bpk":100.0,"spk":120.0,"spc":120.0}],"drinks":[{"id":"d01","name":"Mojo 250 ml","sell":20,"cost":17},{"id":"d02","name":"Mojo 250 ml Can","sell":70,"cost":62},{"id":"d03","name":"Mojo 250 ml Diet Can","sell":70,"cost":62},{"id":"d04","name":"Coke/Sprite/Fanta 200 ml","sell":25,"cost":22.5},{"id":"d05","name":"Coke/Sprite/Fanta 500 ml","sell":50,"cost":45},{"id":"d06","name":"Coke/Sprite/Fanta 1 Liter","sell":80,"cost":70},{"id":"d07","name":"Coke/Sprite/Fanta Can","sell":70,"cost":62},{"id":"d08","name":"Mineral Water 500 ml","sell":20,"cost":14},{"id":"d09","name":"Mineral Water 1 Liter","sell":30,"cost":21},{"id":"d10","name":"Mineral Water 2 Liter","sell":50,"cost":38},{"id":"d11","name":"Any other drink","sell":0,"cost":0}],"supplies":[{"id":"s01","name":"Sweet Chilli Sauce"},{"id":"s02","name":"Tomato Sauce"},{"id":"s03","name":"Mayonnaise"},{"id":"s04","name":"Brown Paper Bag"},{"id":"s05","name":"Medium Bag"},{"id":"s06","name":"Large Bag"},{"id":"s07","name":"Burger Paper"},{"id":"s08","name":"Bamboo Stick"},{"id":"s09","name":"Small White Bag"},{"id":"s10","name":"Others"}],"sales":[],"purchases":[]};/*__SEED_END__*/
-const DAYS=['Sat','Sun','Mon','Tue','Wed','Thu','Fri'];
-const EXP=[['waste','Waste / loss / discount','run'],['oil','Oil','run'],['gas','Gas','run'],['tissue','Tissue / net / shop materials','run'],['bun','Bun','run'],['wastebill','Waste bill','run'],['electric','Electricity bill','run'],
- ['snacks','Staff snacks','adm'],['salary','Staff salary','adm'],['internet','Internet bill','adm'],['rent','Shop rent','adm'],['other','Other cost','adm'],
- ['buyCP','Paid for CP products today','stock'],['buyDrink','Paid for drinks today','stock']];
-const STOCKKEYS=['buyCP','buyDrink'];
-const CASHF={due:'Due today (customers)',remain:'Remaining today',fpDue:'Foodpanda & others due',foodiDue:'Foodi delivery due',prevDue:'Previous day due collected',prevRemain:'Previous remaining collected',fpCol:'Foodpanda & others collected',foodiCol:'Foodi delivery collected',prevCash:'Previous day cash carried',pos:'POS transfer',bkash:'bKash transfer',brac:'BRAC QR transfer',otherTr:'Other transfer',wdCash:'Owner withdrawal (cash)',wdBank:'Owner bank deposit',counted:'Cash counted in hand'};
-const CHANNELS=[
- {k:'fp',name:'Foodpanda & others',kind:'platform',due:'fpDue',col:'fpCol'},
- {k:'foodi',name:'Foodi delivery',kind:'platform',due:'foodiDue',col:'foodiCol'},
- {k:'credit',name:'Customer due',kind:'credit',due:'due',col:'prevDue'},
- {k:'remain',name:'Remaining (customer balance)',kind:'credit',due:'remain',col:'prevRemain'},
- {k:'bkash',name:'bKash to bank',kind:'transfer',amt:'bkash'},
- {k:'brac',name:'BRAC QR to bank',kind:'transfer',amt:'brac'},
- {k:'pos',name:'POS to bank',kind:'transfer',amt:'pos'},
- {k:'otherTr',name:'Other transfer',kind:'transfer',amt:'otherTr'}];
-const DEFSUP={s01:175,s02:340,s03:330,s04:100,s05:500,s06:700,s07:100,s08:35,s09:100,s10:0};
-const COLS=['products','drinks','supplies','sales','purchases','counts','settings','audit'];
-let TABS=[['dash','Home'],['sales','Sales'],['purchase','Buy'],['stock','Stock'],['outlook','Outlook'],['records','Records'],['setup','Setup'],['staff','Staff']];
+/*__SEED_START__*/
+const SEED={"products":[{"id":"p01","name":"Crispy Chicken","ppk":8.0,"bpk":580.0,"spk":880.0,"spc":110.0},{"id":"p02","name":"Drum Stick","ppk":10.0,"bpk":670.0,"spk":1100.0,"spc":110.0},{"id":"p03","name":"Hot & Crispy","ppk":8.0,"bpk":580.0,"spk":880.0,"spc":110.0},{"id":"p04","name":"Mexican Wings","ppk":6.0,"bpk":460.0,"spk":720.0,"spc":120.0},{"id":"p05","name":"Spicy Max","ppk":8.0,"bpk":605.0,"spk":880.0,"spc":110.0},{"id":"p06","name":"Hot Wings","ppk":5.0,"bpk":438.0,"spk":600.0,"spc":120.0},{"id":"p07","name":"Karaage Chicken","ppk":8.0,"bpk":765.0,"spk":1040.0,"spc":130.0},{"id":"p08","name":"Chicken Ball","ppk":24.0,"bpk":460.0,"spk":720.0,"spc":30.0},{"id":"p09","name":"Chicken Sausage","ppk":33.0,"bpk":580.0,"spk":825.0,"spc":25.0},{"id":"p10","name":"Chicken Nugget","ppk":5.0,"bpk":348.0,"spk":500.0,"spc":100.0},{"id":"p11","name":"CP Lollipop Bologna","ppk":13.0,"bpk":508.0,"spk":780.0,"spc":60.0},{"id":"p12","name":"Chicken Fried Rice","ppk":1.0,"bpk":115.0,"spk":140.0,"spc":140.0},{"id":"p13","name":"Ready-Spicy Max Burger-ready","ppk":1.0,"bpk":82.0,"spk":100.0,"spc":100.0},{"id":"p14","name":"CP Five Star Burger","ppk":10.0,"bpk":610.0,"spk":1500.0,"spc":150.0},{"id":"p15","name":"Pop Stick","ppk":10.0,"bpk":865.0,"spk":1200.0,"spc":120.0},{"id":"p16","name":"Chicken Wrap","ppk":8.0,"bpk":660.0,"spk":960.0,"spc":120.0},{"id":"p17","name":"Chicken Katsu","ppk":10.0,"bpk":825.0,"spk":1200.0,"spc":120.0},{"id":"p18","name":"Chicken Sandwich","ppk":1.0,"bpk":100.0,"spk":120.0,"spc":120.0}],"drinks":[{"id":"d01","name":"Mojo 250 ml","sell":20,"cost":17},{"id":"d02","name":"Mojo 250 ml Can","sell":70,"cost":62},{"id":"d03","name":"Mojo 250 ml Diet Can","sell":70,"cost":62},{"id":"d04","name":"Coke/Sprite/Fanta 200 ml","sell":25,"cost":22.5},{"id":"d05","name":"Coke/Sprite/Fanta 500 ml","sell":50,"cost":45},{"id":"d06","name":"Coke/Sprite/Fanta 1 Liter","sell":80,"cost":70},{"id":"d07","name":"Coke/Sprite/Fanta Can","sell":70,"cost":62},{"id":"d08","name":"Mineral Water 500 ml","sell":20,"cost":14},{"id":"d09","name":"Mineral Water 1 Liter","sell":30,"cost":21},{"id":"d10","name":"Mineral Water 2 Liter","sell":50,"cost":38},{"id":"d11","name":"Any other drink","sell":0,"cost":0}],"supplies":[{"id":"s01","name":"Sweet Chilli Sauce"},{"id":"s02","name":"Tomato Sauce"},{"id":"s03","name":"Mayonnaise"},{"id":"s04","name":"Brown Paper Bag"},{"id":"s05","name":"Medium Bag"},{"id":"s06","name":"Large Bag"},{"id":"s07","name":"Burger Paper"},{"id":"s08","name":"Bamboo Stick"},{"id":"s09","name":"Small White Bag"},{"id":"s10","name":"Others"}],"sales":[],"purchases":[]};
+/*__SEED_END__*/
+const DAYS = ['Sat', 'Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri'];
 
+const EXP = [
+  ['waste', 'Waste / loss / discount', 'run'],
+  ['oil', 'Oil', 'run'],
+  ['gas', 'Gas', 'run'],
+  ['tissue', 'Tissue / net / shop materials', 'run'],
+  ['bun', 'Bun', 'run'],
+  ['wastebill', 'Waste bill', 'run'],
+  ['electric', 'Electricity bill', 'run'],
+  ['snacks', 'Staff snacks', 'adm'],
+  ['salary', 'Staff salary', 'adm'],
+  ['internet', 'Internet bill', 'adm'],
+  ['rent', 'Shop rent', 'adm'],
+  ['other', 'Other cost', 'adm'],
+  ['buyCP', 'Paid for CP products today', 'stock'],
+  ['buyDrink', 'Paid for drinks today', 'stock']
+];
+
+const STOCKKEYS = ['buyCP', 'buyDrink'];
+
+const CASHF = {
+  due: 'Due today (customers)',
+  remain: 'Remaining today',
+  fpDue: 'Foodpanda & others due',
+  foodiDue: 'Foodi delivery due',
+  prevDue: 'Previous day due collected',
+  prevRemain: 'Previous remaining collected',
+  fpCol: 'Foodpanda & others collected',
+  foodiCol: 'Foodi delivery collected',
+  prevCash: 'Previous day cash carried',
+  pos: 'POS transfer',
+  bkash: 'bKash transfer',
+  brac: 'BRAC QR transfer',
+  otherTr: 'Other transfer',
+  wdCash: 'Owner withdrawal (cash)',
+  wdBank: 'Owner bank deposit',
+  counted: 'Cash counted in hand'
+};
+
+const CHANNELS = [
+  { k: 'fp', name: 'Foodpanda & others', kind: 'platform', due: 'fpDue', col: 'fpCol' },
+  { k: 'foodi', name: 'Foodi delivery', kind: 'platform', due: 'foodiDue', col: 'foodiCol' },
+  { k: 'credit', name: 'Customer due', kind: 'credit', due: 'due', col: 'prevDue' },
+  { k: 'remain', name: 'Remaining (customer balance)', kind: 'credit', due: 'remain', col: 'prevRemain' },
+  { k: 'bkash', name: 'bKash to bank', kind: 'transfer', amt: 'bkash' },
+  { k: 'brac', name: 'BRAC QR to bank', kind: 'transfer', amt: 'brac' },
+  { k: 'pos', name: 'POS to bank', kind: 'transfer', amt: 'pos' },
+  { k: 'otherTr', name: 'Other transfer', kind: 'transfer', amt: 'otherTr' }
+];
+
+const DEFSUP = { s01: 175, s02: 340, s03: 330, s04: 100, s05: 500, s06: 700, s07: 100, s08: 35, s09: 100, s10: 0 };
+
+const COLS = ['products', 'drinks', 'supplies', 'sales', 'purchases', 'counts', 'settings', 'audit'];
+
+const OUTLETS = Array.from({ length: 10 }, (_, i) => 'Beach Cafe ' + (i + 1));
+
+const SUGG = { waste: 25, oil: 10, gas: 10, tissue: 10, bun: 5, wastebill: 25, snacks: 10, other: 15, sup: 10 };
+
+const FIXED = ['salary', 'rent', 'internet', 'electric'];
+
+const MAX_AUDIT = 300;
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+const num = v => { v = parseFloat(v); return isFinite(v) ? v : 0; };
+
+const safePpk = v => { const n = num(v); return n > 0 ? n : 1; };
+
+const money = n => (n < 0 ? '-' : '') + '৳' + Math.round(Math.abs(n)).toLocaleString('en-IN');
+
+const short = n => {
+  const a = Math.abs(n);
+  return (n < 0 ? '-' : '') + (a >= 100000 ? (a / 100000).toFixed(a >= 1000000 ? 0 : 1) + 'L' : a >= 1000 ? (a / 1000).toFixed(a >= 10000 ? 0 : 1) + 'k' : Math.round(a));
+};
+
+const pct = n => (isFinite(n) ? (n * 100).toFixed(1) : '0.0') + '%';
+
+const iso = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+
+const fmtLocalDT = t => {
+  const d = new Date(t);
+  return iso(d) + ' ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0') + ':' + String(d.getSeconds()).padStart(2, '0');
+};
+
+const csvCell = x => {
+  let s = String(x ?? '');
+  if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
+  return '"' + s.replace(/"/g, '""') + '"';
+};
+
+const toB64 = str => {
+  const b = new TextEncoder().encode(str);
+  let s = '';
+  for (let i = 0; i < b.length; i++) s += String.fromCharCode(b[i]);
+  return btoa(s);
+};
+
+const fromB64 = b64 => {
+  const s = atob(b64);
+  const b = new Uint8Array(s.length);
+  for (let i = 0; i < s.length; i++) b[i] = s.charCodeAt(i);
+  return new TextDecoder().decode(b);
+};
+
+const pd = s => { const [a, b, c] = s.split('-').map(Number); return new Date(a, b - 1, c); };
+
+const today = () => iso(new Date());
+
+const dshow = s => pd(s).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+
+const dlong = s => pd(s).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+
+const uid = p => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+
+const packs = (pcs, ppk) => {
+  ppk = safePpk(ppk);
+  const n = Math.floor(Math.abs(pcs) / ppk);
+  const l = Math.round(Math.abs(pcs) - n * ppk);
+  return (pcs < 0 ? '-' : '') + (n ? n + ' pk' : '') + (n && l ? ' ' : '') + (l || !n ? l + ' pc' : '');
+};
+
+const inRange = (d, r) => d >= r.from && d <= r.to;
+
+function weekStart(s) {
+  const d = pd(s);
+  const k = (d.getDay() + 1) % 7;
+  d.setDate(d.getDate() - k);
+  return iso(d);
+}
+
+function bucket(date, grain) {
+  return grain === 'day' ? date : grain === 'week' ? weekStart(date) : date.slice(0, 7);
+}
+
+function bucketLabel(b, grain) {
+  return grain === 'month' ? pd(b + '-01').toLocaleDateString('en-GB', { month: 'short', year: '2-digit' }) : grain === 'week' ? 'Wk ' + dshow(b) : dshow(b);
+}
+
+function niceStep(r) {
+  const p = Math.pow(10, Math.floor(Math.log10(r || 1)));
+  const f = r / p;
+  return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * p;
+}
+const matchOutlet = (x, outlet) => !outlet || outlet === 'all' || (x.outlet || OUTLETS[0]) === outlet;
+
+function computeSale(s, drinks, fees) {
+  const drkById = id => (drinks || []).find(d => d.id === id);
+  let cpSales = 0, cpCost = 0, cpPcs = 0;
+  for (const l of Object.values(s.lines || {})) {
+    const ppk = safePpk(l.ppk);
+    const pcs = l.pk * ppk + l.pc;
+    cpPcs += pcs;
+    cpSales += l.pk * l.spk + l.pc * l.spc + (l.adj || 0);
+    cpCost += pcs * l.bpk / ppk;
+  }
+  let drSales = 0, drCost = 0, drQty = 0;
+  for (const [id, d] of Object.entries(s.drinks || {})) {
+    const m = drkById(id);
+    drSales += d.amt;
+    drQty += d.q;
+    drCost += d.q * (d.c != null ? d.c : (m ? m.cost : 0));
+  }
+  const sales = cpSales + drSales;
+  const gross = sales - cpCost - drCost;
+  const e = s.exp || {};
+  let opex = 0, cashExp = 0;
+  for (const [k, v] of Object.entries(e)) {
+    cashExp += v;
+    if (!STOCKKEYS.includes(k)) opex += v;
+  }
+  const c = s.cash || {};
+  const F = fees || {};
+  let feeTotal = 0;
+  const feeBy = {};
+  for (const ch of CHANNELS) {
+    const pc = num(F[ch.k]);
+    if (!pc) continue;
+    const base = ch.kind === 'transfer' ? (c[ch.amt] || 0) : (F[ch.k + 'Base'] === 'col' ? (c[ch.col] || 0) : (c[ch.due] || 0));
+    const f = base * pc / 100;
+    if (f) { feeBy[ch.k] = f; feeTotal += f; }
+  }
+  const dues = (c.due || 0) + (c.remain || 0) + (c.fpDue || 0) + (c.foodiDue || 0);
+  const coll = (c.prevDue || 0) + (c.prevRemain || 0) + (c.fpCol || 0) + (c.foodiCol || 0);
+  const out = (c.pos || 0) + (c.bkash || 0) + (c.brac || 0) + (c.otherTr || 0) + (c.wdCash || 0) + (c.wdBank || 0);
+  const expected = sales - cashExp - dues + coll + (c.prevCash || 0) - out;
+  const hasCounted = c.counted != null && c.counted !== '' && isFinite(parseFloat(c.counted));
+  const diff = hasCounted ? num(c.counted) - expected : null;
+  return { cpSales, cpCost, cpPcs, drSales, drCost, drQty, sales, gross, opex, fees: feeTotal, feeBy, cashExp, net: gross - opex - feeTotal, expected, diff, margin: sales ? gross / sales : 0 };
+}
+
+function calcPur(p) {
+  let cp = 0, sup = 0, packsCount = 0;
+  for (const l of Object.values(p.lines || {})) { cp += l.q * l.rate; packsCount += l.q; }
+  for (const l of Object.values(p.sup || {})) sup += l.q * l.rate;
+  let dr = 0, dq = 0;
+  for (const l of Object.values(p.dr || {})) { dr += l.q * l.rate; dq += l.q; }
+  return { cp, sup, dr, dq, packs: packsCount, total: cp + sup + dr };
+}
+
+function computeStock(data, asOf, excl, outlet) {
+  asOf = asOf || '9999-99-99';
+  const r = {};
+  const allOut = !outlet || outlet === 'all';
+  for (const p of data.products || []) r[p.id] = { p, open: allOut ? (p.openPcs || 0) : 0, bought: 0, sold: 0, adj: 0, tb: 0, ts: 0 };
+  const add = (date, id, k, q) => {
+    const o = r[id];
+    if (!o || date > asOf) return;
+    if (k === 'bought') o.tb += q;
+    if (k === 'sold') o.ts += q;
+    if (date === asOf) o[k] += q;
+    else o.open += (k === 'sold' ? -q : q);
+  };
+  for (const u of data.purchases || []) {
+    if (!matchOutlet(u, outlet)) continue;
+    for (const [id, l] of Object.entries(u.lines || {})) if (r[id]) add(u.date, id, 'bought', num(l.q) * safePpk(l.ppk || r[id].p.ppk));
+  }
+  for (const s of data.sales || []) {
+    if (!matchOutlet(s, outlet)) continue;
+    for (const [id, l] of Object.entries(s.lines || {})) add(s.date, id, 'sold', num(l.pk) * safePpk(l.ppk) + num(l.pc));
+  }
+  for (const c of data.counts || []) {
+    if (excl && excl.includes(c.id)) continue;
+    if (!allOut && c.outlet && c.outlet !== 'all' && c.outlet !== outlet) continue;
+    add(c.date, c.pid, 'adj', c.delta);
+  }
+  const fSales = (data.sales || []).filter(s => s.date <= asOf && matchOutlet(s, outlet));
+  const dates = [...new Set(fSales.map(s => s.date))].sort().slice(-14);
+  for (const o of Object.values(r)) {
+    const ppk = safePpk(o.p.ppk);
+    o.stock = o.open + o.bought - o.sold + o.adj;
+    let sold14 = 0;
+    for (const s of fSales) if (dates.includes(s.date)) { const l = (s.lines || {})[o.p.id]; if (l) sold14 += num(l.pk) * safePpk(l.ppk) + num(l.pc); }
+    o.avg = dates.length ? sold14 / dates.length : 0;
+    o.cover = o.avg > 0 ? o.stock / o.avg : null;
+    const min = (o.p.minPk || 0) * ppk;
+    o.status = o.stock <= 0 ? 'out' : (o.stock <= min ? 'low' : 'ok');
+    o.value = Math.max(o.stock, 0) * o.p.bpk / ppk;
+    o.sval = Math.max(o.stock, 0) * o.p.spk / ppk;
+  }
+  return r;
+}
+
+function computeDrinksStock(data, asOf, excl, outlet) {
+  asOf = asOf || '9999-99-99';
+  const r = {};
+  const allOut = !outlet || outlet === 'all';
+  for (const d of data.drinks || []) r[d.id] = { d, open: 0, bought: 0, sold: 0, adj: 0, tb: 0, ts: 0 };
+  const add = (date, id, k, q) => {
+    const o = r[id];
+    if (!o || date > asOf) return;
+    if (k === 'bought') o.tb += q;
+    if (k === 'sold') o.ts += q;
+    if (date === asOf) o[k] += q;
+    else o.open += (k === 'sold' ? -q : q);
+  };
+  for (const u of data.purchases || []) {
+    if (!matchOutlet(u, outlet)) continue;
+    for (const [id, l] of Object.entries(u.dr || {})) add(u.date, id, 'bought', num(l.q));
+  }
+  for (const s of data.sales || []) {
+    if (!matchOutlet(s, outlet)) continue;
+    for (const [id, l] of Object.entries(s.drinks || {})) add(s.date, id, 'sold', num(l.q));
+  }
+  for (const c of data.counts || []) {
+    if (excl && excl.includes(c.id)) continue;
+    if (!allOut && c.outlet && c.outlet !== 'all' && c.outlet !== outlet) continue;
+    add(c.date, c.pid, 'adj', c.delta);
+  }
+  for (const o of Object.values(r)) {
+    const min = num(o.d.minQty || 0);
+    o.stock = o.open + o.bought - o.sold + o.adj;
+    o.status = o.stock <= 0 ? 'out' : (o.stock <= min && min > 0 ? 'low' : 'ok');
+    o.value = Math.max(o.stock, 0) * num(o.d.cost);
+    o.sval = Math.max(o.stock, 0) * num(o.d.sell);
+  }
+  return r;
+}
+
+function computeProductStats(sales, products, drinks) {
+  const prodById = id => (products || []).find(p => p.id === id);
+  const drkById = id => (drinks || []).find(d => d.id === id);
+  const PR = {};
+  for (const s of sales) {
+    for (const [id, l] of Object.entries(s.lines || {})) {
+      const p = prodById(id);
+      const o = PR['p' + id] = PR['p' + id] || { name: p ? p.name : id, cat: 'cp', qty: 0, sales: 0, profit: 0 };
+      const ppk = safePpk(l.ppk);
+      const pcs = l.pk * ppk + l.pc;
+      const sl = l.pk * l.spk + l.pc * l.spc + (l.adj || 0);
+      o.qty += pcs; o.sales += sl; o.profit += sl - pcs * l.bpk / ppk;
+    }
+    for (const [id, d] of Object.entries(s.drinks || {})) {
+      const m = drkById(id);
+      const o = PR['d' + id] = PR['d' + id] || { name: m ? m.name : id, cat: 'drink', qty: 0, sales: 0, profit: 0 };
+      o.qty += d.q; o.sales += d.amt; o.profit += d.amt - d.q * (d.c != null ? d.c : (m ? m.cost : 0));
+    }
+  }
+  return PR;
+}
+
+function computeCostModel(sales, purs, drinks, fees) {
+  const M = { sales: 0, cp: 0, dr: 0, cpCost: 0, drCost: 0, gross: 0, opex: 0, fees: 0, sup: 0, opexBy: {}, feeBy: {}, supBy: {}, byDay: {} };
+  for (const s of sales) {
+    const c = computeSale(s, drinks, fees);
+    M.sales += c.sales; M.cp += c.cpSales; M.dr += c.drSales; M.cpCost += c.cpCost; M.drCost += c.drCost;
+    M.gross += c.gross; M.opex += c.opex; M.fees += c.fees;
+    for (const [k, v] of Object.entries(s.exp || {})) if (!STOCKKEYS.includes(k)) M.opexBy[k] = (M.opexBy[k] || 0) + v;
+    for (const [k, v] of Object.entries(c.feeBy)) M.feeBy[k] = (M.feeBy[k] || 0) + v;
+    const b = M.byDay[s.date] = M.byDay[s.date] || { sales: 0, gross: 0, net: 0 };
+    b.sales += c.sales; b.gross += c.gross; b.net += c.net;
+  }
+  for (const u of purs) for (const [id, l] of Object.entries(u.sup || {})) {
+    const a = l.q * l.rate;
+    M.supBy[id] = (M.supBy[id] || 0) + a;
+    M.sup += a;
+  }
+  if (M.sup && M.sales) for (const b of Object.values(M.byDay)) b.net -= M.sup * b.sales / M.sales;
+  M.goods = M.cpCost + M.drCost;
+  M.total = M.goods + M.opex + M.fees + M.sup;
+  M.net = M.sales - M.total;
+  M.days = Object.keys(M.byDay).sort();
+  return M;
+}
+
+function computeChannelStats(sales, drinks, fees) {
+  const out = CHANNELS.map(ch => ({ ch, due: 0, col: 0, amt: 0, fee: 0 }));
+  for (const s of sales) {
+    const c = s.cash || {};
+    const cs = computeSale(s, drinks, fees);
+    for (const o of out) {
+      const ch = o.ch;
+      if (ch.kind === 'transfer') o.amt += c[ch.amt] || 0;
+      else { o.due += c[ch.due] || 0; o.col += c[ch.col] || 0; }
+      o.fee += cs.feeBy[ch.k] || 0;
+    }
+  }
+  return out;
+}
+
+function computeCostSections(M, supplies) {
+  return [
+    { name: 'Product cost (food and drinks sold)', c: '--c1', items: [['CP food cost', M.cpCost], ['Drinks cost', M.drCost]] },
+    { name: 'Shop running costs', c: '--c2', items: EXP.filter(e => e[2] === 'run').map(e => [e[1], M.opexBy[e[0]] || 0]) },
+    { name: 'Staff and admin', c: '--c3', items: EXP.filter(e => e[2] === 'adm').map(e => [e[1], M.opexBy[e[0]] || 0]) },
+    { name: 'Transaction fees', c: '--c4', items: CHANNELS.map(ch => [ch.name, M.feeBy[ch.k] || 0]) },
+    { name: 'Bags, sauces and supplies', c: '--c5', items: (supplies || []).map(p => [p.name, M.supBy[p.id] || 0]) }
+  ].map(x => ({ ...x, total: x.items.reduce((a, i) => a + i[1], 0) }));
+}
+
+function computeOwnerModel(sales, drinks, fees) {
+  const sorted = [...sales].sort((a, b) => a.date.localeCompare(b.date));
+  const F = fees || {};
+  const openSeen = new Set();
+  let opening = 0;
+  for (const s of sorted) {
+    const ok = s.outlet || OUTLETS[0];
+    if (!openSeen.has(ok)) { openSeen.add(ok); opening += (s.cash || {}).prevCash || 0; }
+  }
+  const R = { cashSales: 0, custColl: 0, remColl: 0, opening, wdCash: 0, wdBank: 0, diff: 0 };
+  const T = {
+    fp: { col: 0, due: 0, fee: 0 },
+    foodi: { col: 0, due: 0, fee: 0 },
+    bkash: { amt: 0, fee: 0 },
+    brac: { amt: 0, fee: 0 },
+    pos: { amt: 0, fee: 0 },
+    otherTr: { amt: 0, fee: 0 },
+    credit: { due: 0, col: 0 },
+    remain: { due: 0, col: 0 }
+  };
+  for (const s of sorted) {
+    const c = s.cash || {};
+    const cs = computeSale(s, drinks, F);
+    const dues = (c.due || 0) + (c.remain || 0) + (c.fpDue || 0) + (c.foodiDue || 0);
+    const trans = (c.pos || 0) + (c.bkash || 0) + (c.brac || 0) + (c.otherTr || 0);
+    R.cashSales += cs.sales - cs.cashExp - dues - trans;
+    R.custColl += c.prevDue || 0;
+    R.remColl += c.prevRemain || 0;
+    R.wdCash += c.wdCash || 0;
+    R.wdBank += c.wdBank || 0;
+    if (cs.diff != null) R.diff += cs.diff;
+    T.fp.col += c.fpCol || 0; T.fp.due += c.fpDue || 0; T.fp.fee += cs.feeBy.fp || 0;
+    T.foodi.col += c.foodiCol || 0; T.foodi.due += c.foodiDue || 0; T.foodi.fee += cs.feeBy.foodi || 0;
+    for (const k of ['bkash', 'brac', 'pos', 'otherTr']) { T[k].amt += c[k] || 0; T[k].fee += cs.feeBy[k] || 0; }
+    T.credit.due += c.due || 0; T.remain.due += c.remain || 0;
+  }
+  const plat = (k, label) => {
+    const t = T[k];
+    const pc = num(F[k]) / 100;
+    const wait = t.due - t.col;
+    const waitFee = F[k + 'Base'] === 'col' ? 0 : wait * pc;
+    const colFee = Math.max(t.fee - Math.max(waitFee, 0), 0);
+    return { label, col: t.col, colFee, wait, waitFee };
+  };
+  R.fp = plat('fp', 'Foodpanda');
+  R.foodi = plat('foodi', 'Foodi');
+  R.bank = [['bKash to bank', T.bkash], ['BRAC QR to bank', T.brac], ['POS to bank', T.pos], ['Other transfers', T.otherTr]].map(([l, t]) => ({ label: l, amt: t.amt, fee: t.fee }));
+  R.recvRows = [...R.bank, { label: R.fp.label + ' (paid out)', amt: R.fp.col, fee: R.fp.colFee }, { label: R.foodi.label + ' (paid out)', amt: R.foodi.col, fee: R.foodi.colFee }];
+  R.electronic = R.recvRows.reduce((a, r) => a + r.amt - r.fee, 0);
+  R.handed = R.wdCash + R.wdBank;
+  R.received = R.handed + R.electronic;
+  R.cashRows = [
+    ['Cash from sales, after daily costs', R.cashSales],
+    ['Previous day cash (first report per outlet)', R.opening],
+    ['Customer due collected', R.custColl],
+    ['Previous remaining collected', R.remColl],
+    ['Cash count difference', R.diff]
+  ];
+  R.cashDue = R.cashRows.reduce((a, r) => a + r[1], 0);
+  R.cashLeft = R.cashDue - R.handed;
+  R.waitRows = [
+    { label: 'Foodpanda, waiting to be paid', amt: R.fp.wait, fee: R.fp.waitFee },
+    { label: 'Foodi, waiting to be paid', amt: R.foodi.wait, fee: R.foodi.waitFee },
+    { label: 'Customer due not yet collected', amt: T.credit.due - R.custColl, fee: 0 },
+    { label: 'Remaining balance not yet collected', amt: T.remain.due - R.remColl, fee: 0 }
+  ];
+  R.waiting = R.waitRows.reduce((a, r) => a + r.amt - r.fee, 0);
+  R.totalDue = R.cashLeft + R.waiting;
+  return R;
+}
+
+function computeOutItems(B) {
+  const M = B.M;
+  const items = [{ key: 'goods', label: 'Product cost (food and drinks)', ratio: M.sales ? M.goods / M.sales : 0, kind: 'goods' }];
+  for (const e of EXP.filter(x => x[2] !== 'stock')) {
+    items.push({ key: e[0], label: e[1], perDay: (M.opexBy[e[0]] || 0) / B.n, kind: FIXED.includes(e[0]) ? 'fixed' : 'var' });
+  }
+  for (const ch of CHANNELS) {
+    const t = M.feeBy[ch.k] || 0;
+    if (t) items.push({ key: 'fee_' + ch.k, label: 'Fee: ' + ch.name, perDay: t / B.n, kind: 'var' });
+  }
+  items.push({ key: 'sup', label: 'Bags, sauces and supplies', perDay: M.sup / B.n, kind: 'var' });
+  return items;
+}
+
+function projectMonth(B, items, year, m0, outCfg) {
+  const cfg = outCfg || { growth: 0, over: {}, red: {} };
+  const days = new Date(year, m0 + 1, 0).getDate();
+  const g = num(cfg.growth) / 100;
+  const sales = (B.M.sales / B.n) * days * (1 + g);
+  const rows = items.map(it => {
+    let amt = it.kind === 'goods' ? sales * it.ratio : it.perDay * days * (it.kind === 'var' ? 1 + g : 1);
+    const ov = (cfg.over || {})[it.key];
+    if (ov !== undefined && ov !== '') amt = num(ov);
+    const rd = (cfg.red || {})[it.key];
+    const red = rd !== undefined && rd !== '' ? num(rd) : (SUGG[it.key] || 0);
+    return { ...it, amt, red, planned: amt * (1 - red / 100) };
+  });
+  const cost = rows.reduce((a, r) => a + r.amt, 0);
+  const plan = rows.reduce((a, r) => a + r.planned, 0);
+  return {
+    days, sales, rows, cost, plan,
+    net: sales - cost, netPlan: sales - plan,
+    label: new Date(year, m0, 1).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })
+  };
+}
+let TABS=[['dash','Home'],['sales','Sales'],['purchase','Buy'],['stock','Stock'],['outlook','Outlook'],['records','Records'],['setup','Setup'],['staff','Staff']];
 const $=(s,r=document)=>r.querySelector(s);
-const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const num=v=>{v=parseFloat(v);return isFinite(v)?v:0};
-const safePpk=v=>{const n=num(v);return n>0?n:1};
-const money=n=>(n<0?'-':'')+'৳'+Math.round(Math.abs(n)).toLocaleString('en-IN');
-const short=n=>{const a=Math.abs(n);return (n<0?'-':'')+(a>=100000?(a/100000).toFixed(a>=1000000?0:1)+'L':a>=1000?(a/1000).toFixed(a>=10000?0:1)+'k':Math.round(a))};
-const pct=n=>(isFinite(n)?(n*100).toFixed(1):'0.0')+'%';
-const iso=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
-const fmtLocalDT=t=>{const d=new Date(t);return iso(d)+' '+String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')+':'+String(d.getSeconds()).padStart(2,'0')};
-const csvCell=x=>{let s=String(x??'');if(/^[=+\-@\t\r]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"'};
-const toB64=str=>{const b=new TextEncoder().encode(str);let s='';for(let i=0;i<b.length;i++)s+=String.fromCharCode(b[i]);return btoa(s)};
-const fromB64=b64=>{const s=atob(b64),b=new Uint8Array(s.length);for(let i=0;i<s.length;i++)b[i]=s.charCodeAt(i);return new TextDecoder().decode(b)};
-const pd=s=>{const[a,b,c]=s.split('-').map(Number);return new Date(a,b-1,c)};
-const today=()=>iso(new Date());
-const dshow=s=>pd(s).toLocaleDateString('en-GB',{day:'numeric',month:'short'});
-const dlong=s=>pd(s).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'});
-const OUTLETS=Array.from({length:10},(_,i)=>'Beach Cafe '+(i+1));
-const uid=p=>p+Date.now().toString(36)+Math.random().toString(36).slice(2,5);
 const lsGet=(k,d)=>{try{const v=localStorage.getItem(k);return v==null?d:v}catch(e){return d}};
 const lsSet=(k,v)=>{try{localStorage.setItem(k,v);return true}catch(e){if(e&&(e.name==='QuotaExceededError'||e.code===22)){toast('Storage almost full! Download a backup and clear old edit history.')}return false}};
 const lsDel=k=>{try{localStorage.removeItem(k)}catch(e){}};
-const MAX_AUDIT=300;
 function applyTheme(mode){
   const m=(mode==='light'||mode==='dark')?mode:'auto';
   if(m==='auto')delete document.documentElement.dataset.theme;
@@ -206,7 +627,6 @@ if($('#themeBtn'))$('#themeBtn').addEventListener('click',()=>{
   lsSet('cpfs-theme',next);applyTheme(next);
 });
 let toastT;function toast(m){const t=$('#toast');t.textContent=m;t.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>t.hidden=true,2600)}
-
 /* ---------------- state + store ---------------- */
 const S={tab:'dash',data:{products:[],drinks:[],supplies:[],sales:[],purchases:[],counts:[],settings:[],audit:[]},mode:'loading',db:null,loaded:{},role:'admin',who:'Owner',me:null,staffReq:[],staffOk:[],inbox:{},inboxUn:{},st:null,
   dview:'over',stockDate:'',range:'all',from:'',to:'',grain:'day',metric:'sales',cat:'all',recTab:'sales',recSearch:'',recOutlet:'all',recMonth:'',dataset:'daily',
@@ -274,65 +694,20 @@ setTimeout(()=>{if(S.mode==='loading')startLocal()},12000);
 function ready(){return COLS.every(c=>S.loaded[c])}
 function softRender(){ if(S.role==='staff')return; if(S.tab==='sales'&&S.sale&&$('#salesForm'))return; if(S.tab==='purchase'&&S.pur&&$('#purForm'))return; if(S.tab==='stock'&&S.count&&$('#countForm'))return; render() }
 
-/* ---------------- calculations ---------------- */
+/* ---------------- calculations (delegated to src/lib/calc.js) ---------------- */
 const getFees=()=>S.data.settings.find(x=>x.id==='fees')||{};
 const prod=id=>S.data.products.find(p=>p.id===id);
 const drk=id=>S.data.drinks.find(d=>d.id===id);
-function calcSale(s){
-  let cpSales=0,cpCost=0,cpPcs=0;
-  for(const l of Object.values(s.lines||{})){const ppk=safePpk(l.ppk),pcs=l.pk*ppk+l.pc;cpPcs+=pcs;cpSales+=l.pk*l.spk+l.pc*l.spc+(l.adj||0);cpCost+=pcs*l.bpk/ppk}
-  let drSales=0,drCost=0,drQty=0;
-  for(const[id,d]of Object.entries(s.drinks||{})){const m=drk(id);drSales+=d.amt;drQty+=d.q;drCost+=d.q*(d.c!=null?d.c:(m?m.cost:0))}
-  const sales=cpSales+drSales,gross=sales-cpCost-drCost;
-  const e=s.exp||{};let opex=0,cashExp=0;for(const[k,v]of Object.entries(e)){cashExp+=v;if(!STOCKKEYS.includes(k))opex+=v}
-  const c=s.cash||{};
-  const F=getFees();let fees=0;const feeBy={};
-  for(const ch of CHANNELS){const pc=num(F[ch.k]);if(!pc)continue;
-    const base=ch.kind==='transfer'?(c[ch.amt]||0):(F[ch.k+'Base']==='col'?(c[ch.col]||0):(c[ch.due]||0));
-    const f=base*pc/100;if(f){feeBy[ch.k]=f;fees+=f}}
-  const dues=(c.due||0)+(c.remain||0)+(c.fpDue||0)+(c.foodiDue||0);
-  const coll=(c.prevDue||0)+(c.prevRemain||0)+(c.fpCol||0)+(c.foodiCol||0);
-  const out=(c.pos||0)+(c.bkash||0)+(c.brac||0)+(c.otherTr||0)+(c.wdCash||0)+(c.wdBank||0);
-  const expected=sales-cashExp-dues+coll+(c.prevCash||0)-out;
-  const hasCounted=c.counted!=null&&c.counted!==''&&isFinite(parseFloat(c.counted));
-  const diff=hasCounted?num(c.counted)-expected:null;
-  return{cpSales,cpCost,cpPcs,drSales,drCost,drQty,sales,gross,opex,fees,feeBy,cashExp,net:gross-opex-fees,expected,diff,margin:sales?gross/sales:0};
-}
-function calcPur(p){let cp=0,sup=0,packs=0;for(const l of Object.values(p.lines||{})){cp+=l.q*l.rate;packs+=l.q}for(const l of Object.values(p.sup||{}))sup+=l.q*l.rate;let dr=0,dq=0;for(const l of Object.values(p.dr||{})){dr+=l.q*l.rate;dq+=l.q}return{cp,sup,dr,dq,packs,total:cp+sup+dr}}
-const matchOutlet=(x,outlet)=>!outlet||outlet==='all'||(x.outlet||OUTLETS[0])===outlet;
-function stockOf(asOf,excl,outlet){
-  asOf=asOf||'9999-99-99';const r={},allOut=!outlet||outlet==='all';
-  for(const p of S.data.products)r[p.id]={p,open:allOut?(p.openPcs||0):0,bought:0,sold:0,adj:0,tb:0,ts:0};
-  const add=(date,id,k,q)=>{const o=r[id];if(!o||date>asOf)return;if(k==='bought')o.tb+=q;if(k==='sold')o.ts+=q;if(date===asOf)o[k]+=q;else o.open+=(k==='sold'?-q:q)};
-  for(const u of S.data.purchases){if(!matchOutlet(u,outlet))continue;for(const[id,l]of Object.entries(u.lines||{}))if(r[id])add(u.date,id,'bought',num(l.q)*safePpk(l.ppk||r[id].p.ppk))}
-  for(const s of S.data.sales){if(!matchOutlet(s,outlet))continue;for(const[id,l]of Object.entries(s.lines||{}))add(s.date,id,'sold',num(l.pk)*safePpk(l.ppk)+num(l.pc))}
-  for(const c of S.data.counts){if(excl&&excl.includes(c.id))continue;if(!allOut&&c.outlet&&c.outlet!=='all'&&c.outlet!==outlet)continue;add(c.date,c.pid,'adj',c.delta)}
-  const fSales=S.data.sales.filter(s=>s.date<=asOf&&matchOutlet(s,outlet));
-  const dates=[...new Set(fSales.map(s=>s.date))].sort().slice(-14);
-  for(const o of Object.values(r)){
-    const ppk=safePpk(o.p.ppk);
-    o.stock=o.open+o.bought-o.sold+o.adj;
-    let sold14=0;for(const s of fSales)if(dates.includes(s.date)){const l=(s.lines||{})[o.p.id];if(l)sold14+=num(l.pk)*safePpk(l.ppk)+num(l.pc)}
-    o.avg=dates.length?sold14/dates.length:0;o.cover=o.avg>0?o.stock/o.avg:null;
-    const min=(o.p.minPk||0)*ppk;
-    o.status=o.stock<=0?'out':(o.stock<=min?'low':'ok');
-    o.value=Math.max(o.stock,0)*o.p.bpk/ppk;o.sval=Math.max(o.stock,0)*o.p.spk/ppk;
-  }
-  return r;
-}
-function stockOfDrinks(asOf,excl,outlet){
-  asOf=asOf||'9999-99-99';const r={},allOut=!outlet||outlet==='all';
-  for(const d of S.data.drinks)r[d.id]={d,open:0,bought:0,sold:0,adj:0,tb:0,ts:0};
-  const add=(date,id,k,q)=>{const o=r[id];if(!o||date>asOf)return;if(k==='bought')o.tb+=q;if(k==='sold')o.ts+=q;if(date===asOf)o[k]+=q;else o.open+=(k==='sold'?-q:q)};
-  for(const u of S.data.purchases){if(!matchOutlet(u,outlet))continue;for(const[id,l]of Object.entries(u.dr||{}))add(u.date,id,'bought',num(l.q))}
-  for(const s of S.data.sales){if(!matchOutlet(s,outlet))continue;for(const[id,l]of Object.entries(s.drinks||{}))add(s.date,id,'sold',num(l.q))}
-  for(const c of S.data.counts){if(excl&&excl.includes(c.id))continue;if(!allOut&&c.outlet&&c.outlet!=='all'&&c.outlet!==outlet)continue;add(c.date,c.pid,'adj',c.delta)}
-  for(const o of Object.values(r)){const min=num(o.d.minQty||0);o.stock=o.open+o.bought-o.sold+o.adj;o.status=o.stock<=0?'out':(o.stock<=min&&min>0?'low':'ok');
-    o.value=Math.max(o.stock,0)*num(o.d.cost);o.sval=Math.max(o.stock,0)*num(o.d.sell)}
-  return r;
-}
-const packs=(pcs,ppk)=>{ppk=safePpk(ppk);const n=Math.floor(Math.abs(pcs)/ppk),l=Math.round(Math.abs(pcs)-n*ppk);return(pcs<0?'-':'')+(n?n+' pk':'')+(n&&l?' ':'')+(l||!n?l+' pc':'')};
-
+const calcSale=s=>computeSale(s,S.data.drinks,getFees());
+const stockOf=(asOf,excl,outlet)=>computeStock(S.data,asOf,excl,outlet);
+const stockOfDrinks=(asOf,excl,outlet)=>computeDrinksStock(S.data,asOf,excl,outlet);
+const productStats=sales=>computeProductStats(sales,S.data.products,S.data.drinks);
+const costModel=(sales,purs)=>computeCostModel(sales,purs,S.data.drinks,getFees());
+const channelStats=sales=>computeChannelStats(sales,S.data.drinks,getFees());
+const costSections=M=>computeCostSections(M,S.data.supplies);
+const ownerModel=sales=>computeOwnerModel(sales,S.data.drinks,getFees());
+const outItems=B=>computeOutItems(B);
+const project=(B,items,year,m0)=>projectMonth(B,items,year,m0,S.out);
 /* ---------------- range helpers ---------------- */
 function rangeDates(){
   const all=S.data.sales.map(s=>s.date).sort();const last=all.length?all[all.length-1]:today();
@@ -346,11 +721,6 @@ function rangeDates(){
   }
   return{from,to};
 }
-const inRange=(d,r)=>d>=r.from&&d<=r.to;
-function weekStart(s){const d=pd(s);const k=(d.getDay()+1)%7;d.setDate(d.getDate()-k);return iso(d)}
-function bucket(date,grain){return grain==='day'?date:grain==='week'?weekStart(date):date.slice(0,7)}
-function bucketLabel(b,grain){return grain==='month'?pd(b+'-01').toLocaleDateString('en-GB',{month:'short',year:'2-digit'}):grain==='week'?'Wk '+dshow(b):dshow(b)}
-
 /* ---------------- tabs ---------------- */
 function drawTabs(){$('#tabs').hidden=false;const pn=S.role==='admin'?pendingItems().length:0;$('#tabs').innerHTML=TABS.map(([k,l])=>`<button data-tab="${k}" ${S.tab===k?'aria-current="page"':''}>${l}${k==='staff'&&pn?` <span class="bdg">${pn}</span>`:''}</button>`).join('')}
 $('#tabs').addEventListener('click',e=>{const b=e.target.closest('button');if(b)go(b.dataset.tab)});
@@ -394,45 +764,7 @@ function rangeBar(){
   return `<div class="row" style="margin-bottom:12px"><div class="chips" role="group" aria-label="Period">${opts.map(([k,l])=>`<button class="chip" data-range="${k}" aria-pressed="${S.range===k}">${l}</button>`).join('')}</div>
   <label class="f" style="flex-direction:row;align-items:center;gap:6px;margin-left:auto">Outlet<select id="oFilter" style="width:auto"><option value="all" ${S.outlet==='all'?'selected':''}>All outlets</option>${OUTLETS.map(o=>`<option ${S.outlet===o?'selected':''}>${o}</option>`).join('')}</select></label>${S.range==='custom'?`<input id="rFrom" type="date" value="${S.from}" style="width:150px"><input id="rTo" type="date" value="${S.to}" style="width:150px">`:''}</div>`;
 }
-function productStats(sales){
-  const PR={};
-  for(const s of sales){
-    for(const[id,l]of Object.entries(s.lines||{})){const p=prod(id);const o=PR['p'+id]=PR['p'+id]||{name:p?p.name:id,cat:'cp',qty:0,sales:0,profit:0};
-      const ppk=safePpk(l.ppk),pcs=l.pk*ppk+l.pc,sl=l.pk*l.spk+l.pc*l.spc+(l.adj||0);o.qty+=pcs;o.sales+=sl;o.profit+=sl-pcs*l.bpk/ppk}
-    for(const[id,d]of Object.entries(s.drinks||{})){const m=drk(id);const o=PR['d'+id]=PR['d'+id]||{name:m?m.name:id,cat:'drink',qty:0,sales:0,profit:0};
-      o.qty+=d.q;o.sales+=d.amt;o.profit+=d.amt-d.q*(d.c!=null?d.c:(m?m.cost:0))}}
-  return PR;
-}
-/* Every cost in one place: goods sold, running and staff costs, channel fees, and supplies bought. */
-function costModel(sales,purs){
-  const M={sales:0,cp:0,dr:0,cpCost:0,drCost:0,gross:0,opex:0,fees:0,sup:0,opexBy:{},feeBy:{},supBy:{},byDay:{}};
-  for(const s of sales){const c=calcSale(s);
-    M.sales+=c.sales;M.cp+=c.cpSales;M.dr+=c.drSales;M.cpCost+=c.cpCost;M.drCost+=c.drCost;M.gross+=c.gross;M.opex+=c.opex;M.fees+=c.fees;
-    for(const[k,v]of Object.entries(s.exp||{}))if(!STOCKKEYS.includes(k))M.opexBy[k]=(M.opexBy[k]||0)+v;
-    for(const[k,v]of Object.entries(c.feeBy))M.feeBy[k]=(M.feeBy[k]||0)+v;
-    const b=M.byDay[s.date]=M.byDay[s.date]||{sales:0,gross:0,net:0};b.sales+=c.sales;b.gross+=c.gross;b.net+=c.net}
-  for(const u of purs)for(const[id,l]of Object.entries(u.sup||{})){const a=l.q*l.rate;M.supBy[id]=(M.supBy[id]||0)+a;M.sup+=a}
-  if(M.sup&&M.sales)for(const b of Object.values(M.byDay))b.net-=M.sup*b.sales/M.sales;
-  M.goods=M.cpCost+M.drCost;M.total=M.goods+M.opex+M.fees+M.sup;M.net=M.sales-M.total;
-  M.days=Object.keys(M.byDay).sort();
-  return M;
-}
-function channelStats(sales){
-  const out=CHANNELS.map(ch=>({ch,due:0,col:0,amt:0,fee:0}));
-  for(const s of sales){const c=s.cash||{},cs=calcSale(s);
-    for(const o of out){const ch=o.ch;if(ch.kind==='transfer')o.amt+=c[ch.amt]||0;else{o.due+=c[ch.due]||0;o.col+=c[ch.col]||0}o.fee+=cs.feeBy[ch.k]||0}}
-  return out;
-}
 const kpi=(l,v,s)=>`<div class="card kpi"><div class="l">${l}</div><div class="v">${v}</div><div class="s">${s}</div></div>`;
-function costSections(M){
-  return[
-   {name:'Product cost (food and drinks sold)',c:'--c1',items:[['CP food cost',M.cpCost],['Drinks cost',M.drCost]]},
-   {name:'Shop running costs',c:'--c2',items:EXP.filter(e=>e[2]==='run').map(e=>[e[1],M.opexBy[e[0]]||0])},
-   {name:'Staff and admin',c:'--c3',items:EXP.filter(e=>e[2]==='adm').map(e=>[e[1],M.opexBy[e[0]]||0])},
-   {name:'Transaction fees',c:'--c4',items:CHANNELS.map(ch=>[ch.name,M.feeBy[ch.k]||0])},
-   {name:'Bags, sauces and supplies',c:'--c5',items:S.data.supplies.map(p=>[p.name,M.supBy[p.id]||0])}
-  ].map(x=>({...x,total:x.items.reduce((a,i)=>a+i[1],0)}));
-}
 /* ---------------- outlets, owner money, stock counts ---------------- */
 const byOutlet=x=>S.outlet==='all'||(x.outlet||OUTLETS[0])===S.outlet;
 /* ================= audit trail, staff access, staff app ================= */
@@ -848,42 +1180,6 @@ function vsHist(v,head){
   v.onclick=async e=>{const b=e.target.closest('[data-act]');if(!b)return;if(b.dataset.act==='copyCode'){try{await navigator.clipboard.writeText($('#codeBox').value);toast('Copied')}catch(err){$('#codeBox').select();toast('Press Copy on your keyboard')}}if(b.dataset.act==='resend'){S.st.showCode=b.dataset.id;render();window.scrollTo(0,0)}};
 }
 
-function ownerModel(sales){
-  const sorted=[...sales].sort((a,b)=>a.date.localeCompare(b.date));
-  const F=getFees();
-  const openSeen=new Set();let opening=0;
-  for(const s of sorted){const ok=s.outlet||OUTLETS[0];if(!openSeen.has(ok)){openSeen.add(ok);opening+=(s.cash||{}).prevCash||0}}
-  const R={cashSales:0,custColl:0,remColl:0,opening,wdCash:0,wdBank:0,diff:0};
-  const T={fp:{col:0,due:0,fee:0},foodi:{col:0,due:0,fee:0},bkash:{amt:0,fee:0},brac:{amt:0,fee:0},pos:{amt:0,fee:0},otherTr:{amt:0,fee:0},credit:{due:0,col:0},remain:{due:0,col:0}};
-  for(const s of sorted){const c=s.cash||{},cs=calcSale(s);
-    const dues=(c.due||0)+(c.remain||0)+(c.fpDue||0)+(c.foodiDue||0),trans=(c.pos||0)+(c.bkash||0)+(c.brac||0)+(c.otherTr||0);
-    R.cashSales+=cs.sales-cs.cashExp-dues-trans;
-    R.custColl+=c.prevDue||0;R.remColl+=c.prevRemain||0;
-    R.wdCash+=c.wdCash||0;R.wdBank+=c.wdBank||0;
-    if(cs.diff!=null)R.diff+=cs.diff;
-    T.fp.col+=c.fpCol||0;T.fp.due+=c.fpDue||0;T.fp.fee+=cs.feeBy.fp||0;
-    T.foodi.col+=c.foodiCol||0;T.foodi.due+=c.foodiDue||0;T.foodi.fee+=cs.feeBy.foodi||0;
-    for(const k of['bkash','brac','pos','otherTr']){T[k].amt+=c[k]||0;T[k].fee+=cs.feeBy[k]||0}
-    T.credit.due+=c.due||0;T.remain.due+=c.remain||0;
-  }
-  // platforms: split fee between money already paid out and money still waiting
-  const plat=(k,label)=>{const t=T[k],pc=num(F[k])/100,wait=t.due-t.col;
-    const waitFee=F[k+'Base']==='col'?0:wait*pc;const colFee=Math.max(t.fee-Math.max(waitFee,0),0);
-    return{label,col:t.col,colFee,wait,waitFee}};
-  R.fp=plat('fp','Foodpanda');R.foodi=plat('foodi','Foodi');
-  R.bank=[['bKash to bank',T.bkash],['BRAC QR to bank',T.brac],['POS to bank',T.pos],['Other transfers',T.otherTr]].map(([l,t])=>({label:l,amt:t.amt,fee:t.fee}));
-  R.recvRows=[...R.bank,{label:R.fp.label+' (paid out)',amt:R.fp.col,fee:R.fp.colFee},{label:R.foodi.label+' (paid out)',amt:R.foodi.col,fee:R.foodi.colFee}];
-  R.electronic=R.recvRows.reduce((a,r)=>a+r.amt-r.fee,0);
-  R.handed=R.wdCash+R.wdBank;
-  R.received=R.handed+R.electronic;
-  R.cashRows=[['Cash from sales, after daily costs',R.cashSales],['Previous day cash (first report per outlet)',R.opening],['Customer due collected',R.custColl],['Previous remaining collected',R.remColl],['Cash count difference',R.diff]];
-  R.cashDue=R.cashRows.reduce((a,r)=>a+r[1],0);
-  R.cashLeft=R.cashDue-R.handed;
-  R.waitRows=[{label:'Foodpanda, waiting to be paid',amt:R.fp.wait,fee:R.fp.waitFee},{label:'Foodi, waiting to be paid',amt:R.foodi.wait,fee:R.foodi.waitFee},{label:'Customer due not yet collected',amt:T.credit.due-R.custColl,fee:0},{label:'Remaining balance not yet collected',amt:T.remain.due-R.remColl,fee:0}];
-  R.waiting=R.waitRows.reduce((a,r)=>a+r.amt-r.fee,0);
-  R.totalDue=R.cashLeft+R.waiting;
-  return R;
-}
 function ownerHtml(O){
   const m=money,neg=x=>x<0?'bad':'';
   const feeTxt=f=>f?'−'+m(f):'–';
@@ -1014,7 +1310,6 @@ function bindDash(){
     if(b.dataset.range){S.range=b.dataset.range}if(b.dataset.grain)S.grain=b.dataset.grain;if(b.dataset.metric)S.metric=b.dataset.metric;if(b.dataset.cat)S.cat=b.dataset.cat;if(b.dataset.dv)S.dview=b.dataset.dv;render()};
   v.onchange=e=>{if(e.target.id==='oFilter'){S.outlet=e.target.value;try{localStorage.setItem('cpfs-outf',S.outlet)}catch(x){}render()}if(e.target.id==='rFrom'){S.from=e.target.value;render()}if(e.target.id==='rTo'){S.to=e.target.value;render()}};
 }
-function niceStep(r){const p=Math.pow(10,Math.floor(Math.log10(r||1)));const f=r/p;return(f<=1?1:f<=2?2:f<=5?5:10)*p}
 function drawTrend(el,labels,series){
   const W=el.clientWidth||320,H=250,m={l:42,r:14,t:12,b:26};
   const all=series.flatMap(s=>s[2]);const mx=Math.max(...all,1),mn=Math.min(0,...all);
@@ -1247,8 +1542,6 @@ function countView(v){
 }
 
 /* ---------------- outlook ---------------- */
-const SUGG={waste:25,oil:10,gas:10,tissue:10,bun:5,wastebill:25,snacks:10,other:15,sup:10};
-const FIXED=['salary','rent','internet','electric'];
 function loadOut(){try{const o=JSON.parse(lsGet('cpfs-out','null'));if(o)return{base:'30',growth:0,over:{},red:{},...o}}catch(e){}return{base:'30',growth:0,over:{},red:{}}}
 S.out=loadOut();
 const saveOut=()=>lsSet('cpfs-out',JSON.stringify(S.out));
@@ -1261,24 +1554,6 @@ function baseline(){
   const sales=fs.filter(s=>s.date>=from&&s.date<=to),purs=S.data.purchases.filter(u=>byOutlet(u)&&u.date>=from&&u.date<=to);
   const M=costModel(sales,purs);const n=use.length;const cal=Math.round((pd(to)-pd(from))/864e5)+1;
   return{M,n,cal,from,to,sales};
-}
-function outItems(B){
-  const M=B.M,items=[{key:'goods',label:'Product cost (food and drinks)',ratio:M.sales?M.goods/M.sales:0,kind:'goods'}];
-  for(const e of EXP.filter(e=>e[2]!=='stock'))items.push({key:e[0],label:e[1],perDay:(M.opexBy[e[0]]||0)/B.n,kind:FIXED.includes(e[0])?'fixed':'var'});
-  for(const ch of CHANNELS){const t=M.feeBy[ch.k]||0;if(t)items.push({key:'fee_'+ch.k,label:'Fee: '+ch.name,perDay:t/B.n,kind:'var'})}
-  items.push({key:'sup',label:'Bags, sauces and supplies',perDay:M.sup/B.n,kind:'var'});
-  return items;
-}
-function project(B,items,year,m0){
-  const days=new Date(year,m0+1,0).getDate(),g=num(S.out.growth)/100;
-  const sales=(B.M.sales/B.n)*days*(1+g);
-  const rows=items.map(it=>{
-    let amt=it.kind==='goods'?sales*it.ratio:it.perDay*days*(it.kind==='var'?1+g:1);
-    const ov=S.out.over[it.key];if(ov!==undefined&&ov!=='')amt=num(ov);
-    const rd=S.out.red[it.key];const red=rd!==undefined&&rd!==''?num(rd):(SUGG[it.key]||0);
-    return{...it,amt,red,planned:amt*(1-red/100)}});
-  const cost=rows.reduce((a,r)=>a+r.amt,0),plan=rows.reduce((a,r)=>a+r.planned,0);
-  return{days,sales,rows,cost,plan,net:sales-cost,netPlan:sales-plan,label:new Date(year,m0,1).toLocaleDateString('en-GB',{month:'long',year:'numeric'})};
 }
 function vOutlook(v){
   const B=baseline();
