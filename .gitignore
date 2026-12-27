@@ -8,4 +8,5 @@ CP-Five-Star-Staff-Entry.html
 
 # Allow project config files
 !package.json
+!manifest.json
 !.devcontainer/devcontainer.json

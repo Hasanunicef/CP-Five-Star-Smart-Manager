@@ -1,0 +1,18 @@
+{
+  "name": "CP Five Star Smart Manager",
+  "short_name": "CP Five Star",
+  "description": "Sales, stock, cost and profit manager for a Beach Café franchise outlet.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#F2F4F6",
+  "theme_color": "#B85C0A",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

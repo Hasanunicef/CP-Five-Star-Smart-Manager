@@ -16,8 +16,9 @@ Developed by **Md. Hasan Miah**. Built with Claude (Anthropic).
 | Stock | Remaining stock for CP products and drinks, total bought and sold, value at buy and sell rate, stock count with edit and delete |
 | Dashboard | Sales trend, total cost, net profit after all costs and fees, best sellers, channel analysis, cost analysis, owner money (received vs due) |
 | Outlook | Next-month estimate and cost-reduction ideas |
-| Records | Edit or delete entries, CSV export, JSON backup, edit history |
-| Staff | A separate entry file for staff: no profit shown, no editing, keys you can block, entries sent by WhatsApp |
+| Records | Edit or delete entries, search and outlet/month filters, CSV export (Excel formula-safe), JSON backup & restore, edit history (auto-capped) |
+| Staff | A separate entry file for staff: no profit shown, no editing, cryptographic keys you can block, duplicate-safe WhatsApp import |
+| Experience | Installable PWA (offline cache), Light/Dark/Auto theme toggle, owner draft auto-save, `Noto Sans Bengali` typography |
 
 ## Run it
 
@@ -69,6 +70,7 @@ Because of this:
 ## Files
 
 - `index.html`: the whole app
+- `manifest.json`, `sw.js`, `icon.svg`: PWA & offline support
 - `package.json`, `.devcontainer/`: Codespaces preview (`npm start`)
 - `.github/workflows/pages.yml`: GitHub Pages deployment
 - `docs/CODESPACES-bn.md`: Bengali Codespaces guide
