@@ -430,7 +430,47 @@ grant select, update, delete on public.profiles to authenticated;
 grant select, insert, update, delete on public.shop_docs to authenticated;
 grant select, insert, update, delete on public.staff_submissions to authenticated;
 
--- 7. Enable Realtime replication for live multi-device sync
+-- 7. Secure user deletion RPC (owner-only; deletes auth user, cascades profile & unapproved submissions, preserves shop_docs)
+create or replace function public.admin_delete_user(p_user_id uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_caller uuid;
+  v_deleted integer := 0;
+begin
+  v_caller := (select auth.uid());
+  if v_caller is null or not (select private.is_active_owner()) then
+    raise exception 'Only an active Super Admin can delete users';
+  end if;
+
+  if p_user_id is null then
+    raise exception 'User ID is required';
+  end if;
+
+  if p_user_id = v_caller then
+    raise exception 'You cannot delete your own account';
+  end if;
+
+  delete from public.staff_submissions where submitted_by = p_user_id;
+  delete from public.profiles where id = p_user_id;
+  delete from auth.users where id = p_user_id;
+  get diagnostics v_deleted = row_count;
+
+  if v_deleted = 0 then
+    return jsonb_build_object('deleted', false, 'id', p_user_id, 'reason', 'not_found');
+  end if;
+
+  return jsonb_build_object('deleted', true, 'id', p_user_id);
+end;
+$$;
+
+revoke all on function public.admin_delete_user(uuid) from public, anon;
+grant execute on function public.admin_delete_user(uuid) to authenticated;
+
+-- 8. Enable Realtime replication for live multi-device sync
 do $$
 begin
   begin alter publication supabase_realtime add table public.shop_docs; exception when duplicate_object then null; end;

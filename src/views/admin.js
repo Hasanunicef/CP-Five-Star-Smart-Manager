@@ -1,6 +1,6 @@
-import { OUTLETS, SECTIONS } from '../data/constants.js';
-import { normalizeOutlets, normalizePermissions } from '../lib/pos.js';
-import { dlong, esc, today } from '../lib/utils.js';
+import { OUTLETS, OWNER_ONLY_SECTIONS, STAFF_SECTIONS } from '../data/constants.js';
+import { getOpenPosOrders, normalizeOutlets, normalizePermissions } from '../lib/pos.js';
+import { dlong, esc, money, num, today } from '../lib/utils.js';
 
 export function vSuperAdmin(v) {
   if (!S.adminSub) S.adminSub = 'staff';
@@ -87,10 +87,14 @@ export function vSuperAdmin(v) {
   v.innerHTML = `${header}
     <div class="card">
       <b>Granular Role, Section &amp; Outlet Access</b>
-      <div class="note" style="margin:4px 0 0">Choose exactly which <b>sections</b> (Home, POS, Sales, Buy, Stock, Outlook, Records, Setup, Admin) and which <b>outlets</b> each staff member can access. Postgres RLS enforces POS &amp; outlet security on the server — staff never see buy prices or profit unless promoted to Owner.</div>
+      <div class="note" style="margin:4px 0 0">Choose which <b>sections</b> (Home, POS, Sales, Buy, Stock) and which <b>outlets</b> each staff member can access. Changes sync <b>live</b> to their phone. Postgres RLS keeps buy prices, profit, and admin tools strictly Super Admin only.</div>
     </div>
     <div class="card sec">
-      <h2>Users (${profs.length})</h2>
+      <div class="row" style="margin-bottom:4px">
+        <h2>Users (${profs.length})</h2>
+        <span class="sp"></span>
+        <button type="button" class="btn sm" data-act="saReloadCloud">Refresh</button>
+      </div>
       ${profs.length ? profs.map(p => {
         const isMe = S.me && p.id === S.me.id;
         const perms = normalizePermissions(p.role, p.permissions);
@@ -104,11 +108,15 @@ export function vSuperAdmin(v) {
             <span class="sp"></span>
             <span class="small muted">${esc(p.email || '')}</span>
           </div>
-          ${p.role === 'owner' ? `<div class="small muted" style="margin-top:6px">Full access to all sections and all outlets.</div>${!isMe ? `<div class="row" style="margin-top:6px"><button type="button" class="btn sm" data-act="saDemote" data-id="${p.id}">Change to Staff</button></div>` : ''}` : `
+          ${p.role === 'owner' ? `<div class="small muted" style="margin-top:6px">Full access to all sections and all outlets.</div>${!isMe ? `<div class="row" style="gap:8px;margin-top:6px"><button type="button" class="btn sm" data-act="saDemote" data-id="${p.id}">Change to Staff</button><button type="button" class="btn sm danger-solid" data-act="saDeleteUser" data-id="${p.id}">Delete</button></div>` : ''}` : `
             <div style="margin-top:8px">
-              <div class="small muted">Section access</div>
+              <div class="small muted">Staff sections (live on mobile)</div>
               <div class="perm-grid">
-                ${SECTIONS.map(([k, lbl]) => `<label class="perm-chip"><input type="checkbox" data-pperm="${p.id}" value="${k}" ${perms.includes(k) ? 'checked' : ''}>${lbl}</label>`).join('')}
+                ${STAFF_SECTIONS.map(([k, lbl]) => `<label class="perm-chip"><input type="checkbox" data-pperm="${p.id}" value="${k}" ${perms.includes(k) ? 'checked' : ''}>${lbl}</label>`).join('')}
+              </div>
+              <div class="small muted" style="margin-top:6px">Super Admin only (protected by RLS — promote to Super Admin to grant)</div>
+              <div class="perm-grid">
+                ${OWNER_ONLY_SECTIONS.map(([, lbl]) => `<label class="perm-chip readonly"><input type="checkbox" disabled>${lbl}</label>`).join('')}
               </div>
             </div>
             <div style="margin-top:8px">
@@ -122,16 +130,39 @@ export function vSuperAdmin(v) {
               <button type="button" class="btn sm pri" data-act="saSaveProf" data-id="${p.id}">Save access</button>
               ${p.active ? `<button type="button" class="btn sm danger" data-act="sbBlock" data-id="${p.id}">Block</button>` : `<button type="button" class="btn sm pri" data-act="sbApprove" data-id="${p.id}">Approve</button>`}
               <button type="button" class="btn sm" data-act="saPromote" data-id="${p.id}">Make Super Admin</button>
+              <button type="button" class="btn sm danger-solid" data-act="saDeleteUser" data-id="${p.id}">Delete</button>
             </div>
           `}
         </div>`;
       }).join('') : '<div class="empty">No user accounts yet.</div>'}
+      <div class="note">Deleting a user permanently removes their login, profile, and unapproved submissions. Approved sales, purchases, and POS orders stay intact.</div>
     </div>
     <div class="card sec">
       <h2>Entries waiting (${pend.length})</h2>
-      ${pend.length ? pend.map(it => `<div class="srow"><div class="row" style="gap:8px"><b>${esc(it.staff_name || 'Staff')}</b><span class="sp"></span><span class="small muted">${fmtAt(new Date(it.created_at).getTime())}</span></div>
-        <div>${it.type === 'sale' ? 'Sales' : 'Purchase'} · ${esc(it.outlet || '')} · ${dlong(it.entry_date || today())}</div>
-        <div class="row" style="gap:8px;margin-top:6px"><button type="button" class="btn sm pri" data-act="sbImp" data-id="${it.id}">Approve &amp; add</button><button type="button" class="btn sm danger" data-act="sbRej" data-id="${it.id}">Reject</button></div></div>`).join('') : '<div class="empty">Nothing waiting in inbox.</div>'}
+      ${pend.length ? pend.map(it => {
+        const P = it.payload || {};
+        const posCnt = Array.isArray(P.posIds) ? P.posIds.length : 0;
+        const openPosMatch = it.type === 'sale' ? getOpenPosOrders(S.data.pos || [], S.data.sales || [], it.entry_date || P.date, it.outlet || P.outlet) : [];
+        let preview = '';
+        try {
+          if (it.type === 'sale') {
+            const tmp = draftToSale({ id: 'x', outlet: P.outlet || it.outlet, date: P.date || it.entry_date, staff: 'x', lines: Object.fromEntries(Object.entries(P.lines || {}).map(([k, l]) => [k, { pk: l.pk, pc: l.pc, adj: l.adj }])), drinks: Object.fromEntries(Object.entries(P.drinks || {}).map(([k, q]) => [k, { q }])), exp: P.exp || {}, cash: P.cash || {}, note: '' });
+            const c = calcSale(tmp);
+            preview = `Sales ${money(c.sales)} · Costs ${money(c.cashExp)}${c.diff != null ? ` · Cash diff ${money(c.diff)}` : ''}`;
+          } else {
+            let t = 0;
+            for (const l of Object.values(P.lines || {})) t += num(l.q) * num(l.rate);
+            for (const l of Object.values(P.sup || {})) t += num(l.q) * num(l.rate);
+            for (const l of Object.values(P.dr || {})) t += num(l.q) * num(l.rate);
+            preview = `Purchase ${money(t)}`;
+          }
+        } catch (e) { preview = ''; }
+        return `<div class="srow"><div class="row" style="gap:8px"><b>${esc(it.staff_name || 'Staff')}</b>${posCnt ? `<span class="tag ok">POS ×${posCnt}</span>` : ''}<span class="sp"></span><span class="small muted">${fmtAt(new Date(it.created_at).getTime())}</span></div>
+        <div>${it.type === 'sale' ? 'Sales' : 'Purchase'} · ${esc(it.outlet || '')} · ${dlong(it.entry_date || today())}${preview ? ` · <b>${esc(preview)}</b>` : ''}</div>
+        ${!posCnt && openPosMatch.length ? `<div class="small" style="color:var(--warn);margin-top:2px">Note: ${openPosMatch.length} open POS order(s) exist for this date &amp; outlet.</div>` : ''}
+        ${posCnt ? `<div class="small muted" style="margin-top:2px">Approving saves the full day-end report and marks these ${posCnt} POS order(s) as Posted (no double-counting).</div>` : ''}
+        <div class="row" style="gap:8px;margin-top:6px"><button type="button" class="btn sm pri" data-act="sbImp" data-id="${it.id}">Approve &amp; add</button><button type="button" class="btn sm danger" data-act="sbRej" data-id="${it.id}">Reject</button></div></div>`;
+      }).join('') : '<div class="empty">Nothing waiting in inbox.</div>'}
       ${recent.length ? `<div class="small muted" style="margin:10px 0 4px">Recently handled</div>${recent.map(it => `<div class="orow"><span>${esc(it.staff_name || 'Staff')} · ${it.type === 'sale' ? 'Sales' : 'Purchase'} · ${esc(it.outlet)} · ${dlong(it.entry_date || today())}</span><span class="tag ${it.status === 'imported' ? 'ok' : 'out'}">${it.status === 'imported' ? 'Added' : 'Rejected'}</span></div>`).join('')}` : ''}
     </div>`;
 
@@ -152,6 +183,12 @@ export function vSuperAdmin(v) {
     const b = e.target.closest('[data-act]'); if (!b) return;
     const a = b.dataset.act, id = b.dataset.id;
     try {
+      if (a === 'saReloadCloud') {
+        b.disabled = true;
+        await sbLoadOwnerData();
+        toast('Refreshed users & cloud data');
+        render();
+      }
       if (a === 'saSaveProf') {
         const perms = [...v.querySelectorAll(`input[data-pperm="${id}"]:checked`)].map(c => c.value);
         let outs = [...v.querySelectorAll(`input[data-pout="${id}"]:checked`)].map(c => c.value);
@@ -161,8 +198,19 @@ export function vSuperAdmin(v) {
         if (error) throw error;
         const p = S.sbProfiles.find(x => x.id === id);
         if (p) { p.permissions = perms; p.outlets = outs; p.outlet = primaryOutlet; }
-        toast('Access permissions saved');
+        toast('Access permissions saved (synced live)');
         render();
+      }
+      if (a === 'saDeleteUser') {
+        armDelete(b, async () => {
+          b.disabled = true;
+          const { data: res, error } = await S.sb.rpc('admin_delete_user', { p_user_id: id });
+          if (error) throw error;
+          S.sbProfiles = (S.sbProfiles || []).filter(x => x.id !== id);
+          S.sbInbox = (S.sbInbox || []).filter(x => x.submitted_by !== id);
+          toast(res && res.deleted ? 'User permanently deleted' : 'User removed');
+          render();
+        });
       }
       if (a === 'sbApprove' || a === 'sbBlock') {
         const active = a === 'sbApprove';

@@ -247,6 +247,70 @@ export function findPosConflicts(sales, posOrders) {
 }
 
 /**
+ * Builds a sanitized day-end sales report prefill from open POS orders so staff
+ * can add daily costs, cash counted, and transfers without retyping items.
+ * Never includes buy prices or profit figures.
+ */
+export function buildPosDayEndPrefill(posOrders, date, outlet, products, drinks, existingSales) {
+  const open = getOpenPosOrders(posOrders, existingSales || [], date, outlet);
+  const lines = {};
+  const drMap = {};
+  const cash = {};
+  const posIds = [];
+  let totalDiscount = 0;
+  let total = 0;
+  let cashTotal = 0;
+
+  for (const ord of open) {
+    posIds.push(ord.id);
+    const c = calcPosOrder(ord, products, drinks);
+    total += c.total;
+    totalDiscount += c.discount;
+    if ((ord.payMethod || 'cash') === 'cash') cashTotal += c.total;
+
+    for (const [id, l] of Object.entries(ord.lines || {})) {
+      const cur = lines[id] = lines[id] || { pk: 0, pc: 0, adj: 0 };
+      cur.pk += num(l.pk);
+      cur.pc += num(l.pc);
+    }
+    for (const [id, d] of Object.entries(ord.drinks || {})) {
+      const q = num(d.q);
+      if (!q) continue;
+      const cur = drMap[id] = drMap[id] || { q: 0 };
+      cur.q += q;
+    }
+    const pm = PAY_METHODS.find(x => x.k === (ord.payMethod || 'cash'));
+    if (pm && pm.cashKey && c.total > 0) {
+      cash[pm.cashKey] = Math.round((num(cash[pm.cashKey]) + c.total) * 100) / 100;
+    }
+  }
+
+  const exp = {};
+  if (totalDiscount > 0) {
+    const firstCp = Object.keys(lines)[0];
+    if (firstCp) {
+      lines[firstCp].adj = Math.round((num(lines[firstCp].adj) - totalDiscount) * 100) / 100;
+    } else {
+      exp.waste = Math.round(totalDiscount * 100) / 100;
+    }
+  }
+
+  return {
+    count: open.length,
+    total: Math.round(total * 100) / 100,
+    cashTotal: Math.round(cashTotal * 100) / 100,
+    digitalTotal: Math.round((total - cashTotal) * 100) / 100,
+    discount: Math.round(totalDiscount * 100) / 100,
+    lines,
+    drinks: drMap,
+    cash,
+    exp,
+    posIds,
+    note: open.length ? `POS day-end (${open.length} orders)` : ''
+  };
+}
+
+/**
  * Offline sync queue deduplication: keeps latest mutation per (col, id).
  */
 export function enqueueSyncOp(queue, op) {

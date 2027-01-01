@@ -1,5 +1,5 @@
 import { OUTLETS, PAY_METHODS } from '../data/constants.js';
-import { aggregatePosToSale, calcPosOrder, findPosConflicts, getOpenPosOrders, nextOrderNo } from '../lib/pos.js';
+import { aggregatePosToSale, calcPosOrder, canAccessSection, findPosConflicts, getOpenPosOrders, nextOrderNo } from '../lib/pos.js';
 import { esc, money, num, packs, safePpk, today, uid } from '../lib/utils.js';
 
 export function getPosDraft() {
@@ -241,7 +241,8 @@ export function vPos(v) {
     cartRows.push({ type: 'dr', id, name: m.name, sub: `${money(m.sell)}/unit`, q: num(x.q), amt: num(x.q) * num(m.sell) });
   }
 
-  const headerHtml = `${S.role === 'admin' ? '' : ''}${offlineNote}${conflictNote}
+  const staffCanSubmitDayEnd = S.role === 'staff' && S.mode === 'supabase' && canAccessSection(S.sbProfile, 'sales');
+  const headerHtml = `${offlineNote}${conflictNote}
     <div class="row" style="margin-bottom:10px">
       <h2>POS Counter</h2>
       <span class="sp"></span>
@@ -252,6 +253,7 @@ export function vPos(v) {
       <button type="button" class="chip" data-psub="sell" aria-pressed="${d.sub === 'sell'}">New Order</button>
       <button type="button" class="chip" data-psub="orders" aria-pressed="${d.sub === 'orders'}">Today's Orders (${allPos.filter(o => o.status !== 'void').length}) · ${money(dayTotal)}</button>
       ${S.role === 'admin' && openToday.length ? `<button type="button" class="btn sm pri" style="margin-left:auto" data-act="posCloseDay">Close POS (${openToday.length}) → Sales</button>` : ''}
+      ${staffCanSubmitDayEnd && openToday.length ? `<button type="button" class="btn sm pri" style="margin-left:auto" data-act="posSendDayEnd">Send Day-End (${openToday.length}) →</button>` : ''}
     </div>`;
 
   if (d.sub === 'orders') {
@@ -261,10 +263,10 @@ export function vPos(v) {
         ${kpi('POS Sales Today', money(dayTotal), `${allPos.filter(o => o.status !== 'void').length} paid orders`)}
         ${kpi('Cash Sales', money(dayCash), 'Cash drawer')}
         ${kpi('Digital / Due', money(dayDig), 'bKash, QR, Card, Apps, Due')}
-        ${kpi('Open (Unclosed)', openToday.length, openToday.length ? 'Live in Home & Stock' : 'All posted to Sales')}
+        ${kpi('Open (Unclosed)', openToday.length, openToday.length ? (S.role === 'admin' ? 'Live in Home & Stock' : 'Ready for Day-End Report') : 'All posted to Sales')}
       </div>
       <div class="card">
-        <div class="row" style="margin-bottom:8px"><h3>Orders — ${esc(d.outlet)} (${esc(d.date)})</h3><span class="sp"></span>${S.role === 'admin' && openToday.length ? '<button type="button" class="btn sm pri" data-act="posCloseDay">Close &amp; Post to Daily Sales</button>' : ''}</div>
+        <div class="row" style="margin-bottom:8px"><h3>Orders — ${esc(d.outlet)} (${esc(d.date)})</h3><span class="sp"></span>${S.role === 'admin' && openToday.length ? '<button type="button" class="btn sm pri" data-act="posCloseDay">Close &amp; Post to Daily Sales</button>' : ''}${staffCanSubmitDayEnd && openToday.length ? '<button type="button" class="btn sm pri" data-act="posSendDayEnd">Load into Day-End Report</button>' : ''}</div>
         ${sorted.length ? sorted.map(o => {
           const c = calcPosOrder(o, S.data.products, S.data.drinks);
           const pm = (PAY_METHODS.find(x => x.k === o.payMethod) || { name: o.payMethod }).name;
@@ -286,7 +288,7 @@ export function vPos(v) {
           </div>`;
         }).join('') : '<div class="empty">No POS orders yet for this date and outlet.</div>'}
       </div>
-      <div class="note">Once you press <b>Close POS → Sales</b>, orders merge into the official Daily Sales Report so you can add daily costs (oil, gas, rent) and cash count — with zero double-counting!</div>`;
+      <div class="note">${S.role === 'admin' ? 'Once you press <b>Close POS → Sales</b>, orders merge into the official Daily Sales Report so you can add daily costs (oil, gas, rent) and cash count — with zero double-counting!' : 'At the end of the day, tap <b>Send Day-End →</b> to load all open POS orders into your Sales Report. Then add daily costs, cash counted &amp; transfers and send to the owner.'}</div>`;
     bindPosEvents(v, d);
     return;
   }
@@ -473,6 +475,7 @@ function bindPosEvents(v, d) {
     if (a === 'posClear') { clearPosCart(); render(); return; }
     if (a === 'syncNow') { await flushSyncQueue(true); return; }
     if (a === 'posCloseDay') { await closePosForDay(d.date, d.outlet); return; }
+    if (a === 'posSendDayEnd') { loadPosIntoStaffSales(d.date, d.outlet); return; }
     if (a === 'posReceipt') {
       const o = (S.data.pos || []).find(x => x.id === b.dataset.id);
       if (o) showReceiptModal(o);

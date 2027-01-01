@@ -2,7 +2,7 @@ import { SEED } from './data/seed.js';
 import { CASHF, CHANNELS, COLS, DAYS, DEFSUP, EXP, MAX_AUDIT, OUTLETS } from './data/constants.js';
 import { bucket, bucketLabel, csvCell, dlong, esc, fmtLocalDT, fromB64, inRange, iso, money, niceStep, num, packs, pct, pd, safePpk, short, toB64, today, uid } from './lib/utils.js';
 import { calcPur, computeChannelStats, computeCostModel, computeCostSections, computeDrinksStock, computeOutItems, computeOwnerModel, computeProductStats, computeSale, computeStock, projectMonth } from './lib/calc.js';
-import { allowedOutletsFor, buildEffectiveSales, canAccessSection, enqueueSyncOp, findPosConflicts, getOpenPosOrders } from './lib/pos.js';
+import { allowedOutletsFor, buildEffectiveSales, buildPosDayEndPrefill, calcPosOrder, canAccessSection, enqueueSyncOp, findPosConflicts, getOpenPosOrders } from './lib/pos.js';
 import { buildMigrationRows, DEFAULT_CLOUD_CONFIG, docToShopRow, shopRowsToData, validateSupabaseConfig } from './lib/cloud.js';
 import { closePosForDay, vPos } from './views/pos.js';
 import { vSuperAdmin } from './views/admin.js';
@@ -134,12 +134,12 @@ const Store={
   async save(col,obj){
     const before=col==='audit'?null:((S.data[col]||[]).find(x=>x.id===obj.id)||null);
     await this._save(col,obj);
-    if(col!=='audit')logAudit(before?'edit':'add',col,obj.id,before,obj);
+    if(col!=='audit'&&!(S.mode==='supabase'&&S.role==='staff'))logAudit(before?'edit':'add',col,obj.id,before,obj);
   },
   async remove(col,id){
     const before=(S.data[col]||[]).find(x=>x.id===id)||null;
     await this._remove(col,id);
-    if(col!=='audit')logAudit('delete',col,id,before,null);
+    if(col!=='audit'&&!(S.mode==='supabase'&&S.role==='staff'))logAudit('delete',col,id,before,null);
   },
   persist(){
     if(S.data.audit.length>MAX_AUDIT)S.data.audit=S.data.audit.sort((a,b)=>b.at-a.at).slice(0,MAX_AUDIT);
@@ -189,6 +189,107 @@ async function initSupabase(cfg){
 const PROFILE_COLS='id,full_name,email,role,outlet,outlets,permissions,active,created_at,updated_at';
 const SUB_COLS='id,type,outlet,entry_date,staff_name,payload,status,submitted_by,created_at,reviewed_at';
 const MAIN_COLS=COLS.filter(c=>c!=='audit');
+function buildStaffTabs(prof){
+  const tabs=[];
+  if(canAccessSection(prof,'dash'))tabs.push(['s_home','Home']);
+  if(canAccessSection(prof,'pos'))tabs.push(['pos','POS']);
+  if(canAccessSection(prof,'sales'))tabs.push(['s_sales','Sales']);
+  if(canAccessSection(prof,'purchase'))tabs.push(['s_purchase','Buy']);
+  if(canAccessSection(prof,'stock'))tabs.push(['s_stock','Stock']);
+  tabs.push(['s_hist','History']);
+  return tabs;
+}
+function staffSoftRender(){
+  if((S.tab==='s_sales'||S.tab==='s_purchase')&&$('#sForm'))return;
+  if(S.tab==='pos'&&$('#posCartPanel')&&S.pos&&Object.keys(S.pos.lines||{}).length+Object.keys(S.pos.drinks||{}).length>0)return;
+  render();
+}
+async function handleDeletedOwnAccount(){
+  stopSupabaseRealtime();
+  if(S.sb){try{await S.sb.auth.signOut()}catch(e){}}
+  S.sbProfile=null;
+  S.st=null;
+  S.role='admin';
+  TABS=[['dash','Home'],['pos','POS'],['sales','Sales'],['purchase','Buy'],['stock','Stock'],['outlook','Outlook'],['records','Records'],['setup','Setup'],['staff','Admin']];
+  if(!TABS.some(x=>x[0]===S.tab))S.tab='dash';
+  startLocal();
+  toast('Your account was removed by the owner.');
+}
+async function applyStaffProfile(prof,notify){
+  if(!prof){await handleDeletedOwnAccount();return}
+  if(prof.role==='owner'&&prof.active){
+    S.sbProfile=prof;S.who=prof.full_name||S.me.name||'Owner';
+    S.role='admin';S.mode='supabase';
+    TABS=[['dash','Home'],['pos','POS'],['sales','Sales'],['purchase','Buy'],['stock','Stock'],['outlook','Outlook'],['records','Records'],['setup','Setup'],['staff','Admin']];
+    await sbLoadOwnerData();
+    await flushSyncQueue(true);
+    sbSubscribeOwner();
+    setPill();render();
+    if(notify)toast('You were promoted to Super Admin!');
+    return;
+  }
+  const prevTab=S.tab;
+  const prevKey=JSON.stringify([S.sbProfile&&S.sbProfile.active,S.sbProfile&&S.sbProfile.role,S.sbProfile&&S.sbProfile.outlet,S.sbProfile&&S.sbProfile.outlets,S.sbProfile&&S.sbProfile.permissions]);
+  const nextKey=JSON.stringify([prof.active,prof.role,prof.outlet,prof.outlets,prof.permissions]);
+  const wasActive=Boolean(S.sbProfile&&S.sbProfile.active);
+  S.sbProfile=prof;S.who=prof.full_name||S.me.name||'User';S.role='staff';S.mode='supabase';
+  TABS=buildStaffTabs(prof);
+  const tabRevoked=!TABS.some(x=>x[0]===S.tab);
+  if(tabRevoked)S.tab=TABS[0][0];
+  if(!S.st||!S.st.sb){
+    S.st={uid:S.me.id,sb:true,ok:null,req:null,main:null,stock:null,stats:null,items:[],sale:null,pur:null};
+    COLS.forEach(c=>S.loaded[c]=true);
+  }
+  S.st.ok=prof.active?{status:'active',name:prof.full_name||S.me.name,outlet:prof.outlet||'any',outlets:prof.outlets}:null;
+  S.st.req=prof.active?null:{name:prof.full_name||S.me.name,device:'Cloud account'};
+  if(prof.active&&(!wasActive||!S.st.main||prevKey!==nextKey)){
+    await Promise.all([sbLoadStaffCatalog(),sbLoadStaffPos(),sbLoadStaffItems()]);
+  }
+  if(S.pos&&!allowedOutletList().includes(S.pos.outlet))S.pos.outlet=defaultOutlet();
+  setPill();drawTabs();
+  if(notify&&prevKey!==nextKey)toast(prof.active?'Access updated by Admin':'Your account access was paused');
+  if(tabRevoked||prevTab!==S.tab||!wasActive!==!prof.active||!prof.active)render();
+  else staffSoftRender();
+}
+async function sbRefreshStaffProfile(showToast){
+  if(!S.sb||!S.me||!S.me.id||!navigator.onLine)return;
+  try{
+    const {data:prof,error}=await S.sb.from('profiles').select(PROFILE_COLS).eq('id',S.me.id).maybeSingle();
+    if(error)throw error;
+    if(!prof){await handleDeletedOwnAccount();return}
+    if(S.role==='admin'&&prof.role==='owner'&&prof.active){S.sbProfile=prof;return}
+    await applyStaffProfile(prof,false);
+    if(prof.active)await Promise.all([sbLoadStaffCatalog(),sbLoadStaffPos(),sbLoadStaffItems()]);
+    if(showToast){render();toast('Synced latest access & data')}
+  }catch(err){if(showToast)toast('Could not refresh: '+(err.message||'offline'))}
+}
+function sbSubscribeStaff(uid){
+  stopSupabaseRealtime();
+  S.sbSub=S.sb.channel('cpfs-staff-sync-'+uid)
+    .on('postgres_changes',{event:'*',schema:'public',table:'profiles',filter:`id=eq.${uid}`},async payload=>{
+      if(payload.eventType==='DELETE'){await handleDeletedOwnAccount();return}
+      if(payload.new)await applyStaffProfile(payload.new,true);
+    })
+    .on('postgres_changes',{event:'*',schema:'public',table:'staff_catalog'},async()=>{
+      if(S.sbProfile&&S.sbProfile.active){await sbLoadStaffCatalog();staffSoftRender()}
+    })
+    .on('postgres_changes',{event:'*',schema:'public',table:'shop_docs'},payload=>{
+      const ev=payload.eventType,n=payload.new,o=payload.old;
+      const col=(n&&n.col)||(o&&o.col);
+      if(!['pos','counts','settings'].includes(col))return;
+      if(ev==='DELETE'&&o&&S.data[col]){S.data[col]=S.data[col].filter(x=>x.id!==o.id);staffSoftRender();return}
+      if(n&&S.data[col]){const obj={...(n.data||{}),id:n.id};const a=S.data[col],i=a.findIndex(x=>x.id===n.id);i<0?a.push(obj):a[i]=obj;staffSoftRender()}
+    })
+    .on('postgres_changes',{event:'*',schema:'public',table:'staff_submissions',filter:`submitted_by=eq.${uid}`},async()=>{
+      if(S.st&&S.st.sb){await sbLoadStaffItems();if(S.tab==='s_hist'||S.tab==='s_home')render()}
+    })
+    .subscribe();
+}
+document.addEventListener('visibilitychange',()=>{
+  if(document.visibilityState!=='visible'||S.mode!=='supabase'||!S.sb||!navigator.onLine)return;
+  flushSyncQueue(false);
+  if(S.role==='staff')sbRefreshStaffProfile(false);
+});
 async function attachSupabaseSession(session){
   const u=session.user;S.me={id:u.id,email:u.email||'',name:(u.user_metadata&&u.user_metadata.full_name)||u.email||'User'};
   const {data:prof,error:pErr}=await S.sb.from('profiles').select(PROFILE_COLS).eq('id',u.id).maybeSingle();
@@ -202,18 +303,12 @@ async function attachSupabaseSession(session){
     setPill();render();
   }else{
     S.role='staff';S.mode='supabase';
-    const tabs=[];
-    if(canAccessSection(prof,'dash'))tabs.push(['s_home','Home']);
-    if(canAccessSection(prof,'pos'))tabs.push(['pos','POS']);
-    if(canAccessSection(prof,'sales'))tabs.push(['s_sales','Sales']);
-    if(canAccessSection(prof,'purchase'))tabs.push(['s_purchase','Buy']);
-    if(canAccessSection(prof,'stock'))tabs.push(['s_stock','Stock']);
-    tabs.push(['s_hist','History']);
-    TABS=tabs;
+    TABS=buildStaffTabs(prof);
     if(!TABS.some(x=>x[0]===S.tab))S.tab=TABS[0][0];
     S.st={uid:u.id,sb:true,ok:prof.active?{status:'active',name:prof.full_name||S.me.name,outlet:prof.outlet||'any',outlets:prof.outlets}:null,req:prof.active?null:{name:prof.full_name||S.me.name,device:'Cloud account'},main:null,stock:null,stats:null,items:[],sale:null,pur:null};
     COLS.forEach(c=>S.loaded[c]=true);
-    if(prof.active){await sbLoadStaffCatalog();await sbLoadStaffPos();await sbLoadStaffItems();await flushSyncQueue(true)}
+    if(prof.active){await Promise.all([sbLoadStaffCatalog(),sbLoadStaffPos(),sbLoadStaffItems()]);await flushSyncQueue(true)}
+    sbSubscribeStaff(u.id);
     setPill();render();
   }
 }
@@ -273,7 +368,10 @@ function sbSubscribeOwner(){
     })
     .on('postgres_changes',{event:'*',schema:'public',table:'profiles'},async()=>{
       const {data:profs}=await S.sb.from('profiles').select(PROFILE_COLS).order('created_at',{ascending:true});
-      S.sbProfiles=profs||[];if(S.tab==='staff')softRender();
+      S.sbProfiles=profs||[];
+      const mine=S.me&&S.sbProfiles.find(x=>x.id===S.me.id);
+      if(S.me&&(!mine||mine.role!=='owner'||!mine.active)){await applyStaffProfile(mine||null,true);return}
+      if(S.tab==='staff')softRender();
     })
     .subscribe();
 }
@@ -541,7 +639,16 @@ async function importEntry(uid,it,manual){
   try{
     if(it.type==='sale'){
       const s=draftToSale({id:'s_'+it.id,outlet:P.outlet,date:P.date,staff:by,lines:Object.fromEntries(Object.entries(P.lines||{}).map(([k,l])=>[k,{pk:l.pk,pc:l.pc,adj:l.adj}])),drinks:Object.fromEntries(Object.entries(P.drinks||{}).map(([k,q])=>[k,{q}])),exp:P.exp||{},cash:P.cash||{},note:P.note||''});
-      s.src='staff';await Store.save('sales',s);msg=`${dlong(s.date)} · ${s.outlet} · sales ${money(calcSale(s).sales)}`;
+      const posIds=Array.isArray(P.posIds)?[...new Set(P.posIds.filter(Boolean))]:[];
+      if(posIds.length){s.src='staff+pos';s.posIds=posIds;s.posCount=posIds.length}else{s.src='staff'}
+      await Store.save('sales',s);
+      if(posIds.length){
+        for(const pid of posIds){
+          const ord=(S.data.pos||[]).find(o=>o&&o.id===pid&&!o.settledSaleId);
+          if(ord)await Store.save('pos',{...ord,settledSaleId:s.id});
+        }
+      }
+      msg=`${dlong(s.date)} · ${s.outlet} · sales ${money(calcSale(s).sales)}${posIds.length?` (${posIds.length} POS posted)`:''}`;
     }else{
       const u=draftToPur({id:'u_'+it.id,outlet:P.outlet,date:P.date,staff:by,lines:Object.fromEntries(Object.entries(P.lines||{}).map(([k,l])=>[k,{q:l.q,rate:l.rate}])),sup:Object.fromEntries(Object.entries(P.sup||{}).map(([k,l])=>[k,{q:l.q,rate:l.rate}])),dr:Object.fromEntries(Object.entries(P.dr||{}).map(([k,l])=>[k,{q:l.q,rate:l.rate}])),note:P.note||''});
       u.src='staff';await Store.save('purchases',u);msg=`${dlong(u.date)} · ${u.outlet} · purchase ${money(calcPur(u).total)}`;
@@ -709,9 +816,15 @@ function codeCard(it,title,intro){
   const msg=entryMsg(it),wa=(S.file&&S.file.wa)||'';
   return `<div class="card sec"><h2>${title}</h2><p class="muted">${intro}</p><textarea id="codeBox" rows="4" readonly>${esc(msg)}</textarea><div class="row" style="margin-top:8px"><button class="btn" data-act="copyCode">Copy</button><a class="btn pri" target="_blank" rel="noopener" href="https://wa.me/${wa}?text=${encodeURIComponent(msg)}">Send on WhatsApp</a></div></div>`;
 }
+document.addEventListener('click',e=>{
+  if(e.target.closest('[data-act="sbRefreshAccess"]')){sbRefreshStaffProfile(true)}
+});
 function renderStaff(v){
   const st=S.st;
-  const head=`<div class="hero" style="margin-bottom:12px"><div class="ht"><h1>CP Five Star</h1><p>${st.ok&&st.ok.status==='active'?`Staff entry · ${esc(st.ok.name)}${st.ok.outlet&&st.ok.outlet!=='any'?' · '+esc(st.ok.outlet):''}`:'Staff entry'}</p></div><div class="art">${ART.burger}${ART.cup}</div></div>`;
+  const outLabel=allowedOutletList();
+  const outTxt=st.ok&&st.ok.status==='active'?(outLabel.length===activeOutletsList().length?'All outlets':outLabel.join(', ')):'';
+  const refBtn=st.sb?'<button type="button" class="btn sm" style="align-self:flex-start" data-act="sbRefreshAccess">Refresh</button>':'';
+  const head=`<div class="hero" style="margin-bottom:12px"><div class="ht"><h1>CP Five Star</h1><p>${st.ok&&st.ok.status==='active'?`Staff entry · ${esc(st.ok.name)}${outTxt?' · '+esc(outTxt):''}`:'Staff entry'}</p></div>${refBtn}<div class="art">${ART.burger}${ART.cup}</div></div>`;
   $('#tabs').hidden=!(st.ok&&st.ok.status==='active');
   if(!st.uid){v.innerHTML=head+'<div class="card"><h2>Sign in needed</h2><p class="muted">The app cannot tell who you are. Open it from claude.ai while signed in, using the email the owner shared it with.</p></div>';return}
   if(st.file&&!st.ok){
@@ -722,7 +835,7 @@ function renderStaff(v){
   if(st.err&&!st.ok){v.innerHTML=head+`<div class="card"><h2>No access</h2><p class="muted">${esc(st.err)}</p></div>`;return}
   if(st.ok&&st.ok.status==='blocked'){v.innerHTML=head+'<div class="card"><h2>Access stopped</h2><p class="muted">The owner has stopped access for this account. Please contact the owner.</p></div>';return}
   if(!(st.ok&&st.ok.status==='active')){
-    if(st.req){v.innerHTML=head+`<div class="card"><h2>Waiting for approval</h2><p class="muted">Your request was sent as <b>${esc(st.req.name)}</b> on <b>${esc(st.req.device||'')}</b>. Open this page again after the owner approves you.</p></div>`;return}
+    if(st.req){v.innerHTML=head+`<div class="card"><h2>Waiting for approval</h2><p class="muted">Your request was sent as <b>${esc(st.req.name)}</b> on <b>${esc(st.req.device||'')}</b>. This screen updates automatically once the owner approves you.</p>${st.sb?'<button type="button" class="btn sm" style="margin-top:8px" data-act="sbRefreshAccess">Check approval now</button>':''}</div>`;return}
     v.innerHTML=head+`<div class="card"><h2>Request access</h2><div class="fgrid"><label class="f">Your name<input id="rqName" value="${esc((S.me&&S.me.name)||'')}" placeholder="Full name"></label><label class="f">This device<input id="rqDev" value="${esc(guessDevice())}" placeholder="e.g. Rahim, Samsung phone"></label></div>
      <div class="row" style="margin-top:10px"><button class="btn pri" data-act="rq">Request access</button></div><div class="note">The owner approves each staff member and device name before entries are accepted.</div></div>`;
     v.onclick=async e=>{const b=e.target.closest('[data-act="rq"]');if(!b)return;const n=$('#rqName').value.trim(),d=$('#rqDev').value.trim();if(!n){toast('Enter your name');return}
@@ -731,8 +844,29 @@ function renderStaff(v){
   if(!st.main){v.innerHTML=head+'<div class="card"><h2>Not ready</h2><p class="muted">The owner needs to open the app once so your product list can load. Try again in a minute.</p></div>';return}
   ({s_home:vsHome,s_sales:vsSales,s_purchase:vsPurchase,s_stock:vsStock,s_hist:vsHist}[S.tab]||vsHome)(v,head);
 }
-const lockedOutlet=()=>{const o=S.st.ok&&S.st.ok.outlet;return o&&o!=='any'?o:null};
-const outletSel=(id,cur)=>{const lo=lockedOutlet();return `<label class="f">Outlet name<select id="${id}" ${lo?'disabled':''}>${OUTLETS.map(o=>`<option ${(lo||cur)===o?'selected':''}>${o}</option>`).join('')}</select></label>`};
+const lockedOutlet=()=>{const list=allowedOutletList();return list.length===1?list[0]:null};
+const outletSel=(id,cur)=>{const list=allowedOutletList();const pick=list.includes(cur)?cur:(list[0]||OUTLETS[0]);return `<label class="f">Outlet name<select id="${id}" ${list.length===1?'disabled':''}>${list.map(o=>`<option ${pick===o?'selected':''}>${esc(o)}</option>`).join('')}</select></label>`};
+function loadPosIntoStaffSales(date,outlet){
+  if(!S.st)return;
+  const pf=buildPosDayEndPrefill(S.data.pos||[],date,outlet,S.data.products,S.data.drinks,[]);
+  if(!pf.count){toast('No open POS orders for '+outlet+' on '+date);return}
+  const prev=S.st.sale||sdLoad('sale',null)||{};
+  S.st.sale={
+    eid:prev.eid||uid('e'),
+    outlet,
+    date,
+    lines:pf.lines,
+    drinks:pf.drinks,
+    exp:{...(prev.exp||{}),...(pf.exp||{})},
+    cash:{...(prev.cash||{}),...pf.cash},
+    note:pf.note,
+    posIds:pf.posIds,
+    posTotal:pf.total
+  };
+  sdSave('sale',S.st.sale);
+  toast(`Loaded ${pf.count} POS order(s) · ${money(pf.total)}. Add daily costs & cash count, then send!`);
+  go('s_sales');
+}
 function sdSale(){return draftToSale({id:null,outlet:S.st.sale.outlet,date:S.st.sale.date,staff:S.st.ok.name||'',lines:Object.fromEntries(Object.entries(S.st.sale.lines).map(([k,l])=>[k,{pk:l.pk,pc:l.pc,adj:l.adj}])),drinks:Object.fromEntries(Object.entries(S.st.sale.drinks).map(([k,x])=>[k,{q:x.q}])),exp:S.st.sale.exp,cash:S.st.sale.cash,note:S.st.sale.note||''})}
 function sendFailCard(type,eid,payload){return codeCard({id:eid,type,staffName:S.st.ok.name,payload},'Could not send online','Your entry is saved on this phone. Send this to the owner on WhatsApp and the owner can add it.')}
 async function sdSubmit(type,eid,payload,btn){
@@ -752,39 +886,49 @@ async function sdSubmit(type,eid,payload,btn){
   }
 }
 function vsSales(v,head){
-  const st=S.st;if(!st.sale){st.sale=sdLoad('sale',null)||{eid:uid('e'),outlet:lockedOutlet()||lsGet('cpfs-outlet',OUTLETS[0]),date:today(),lines:{},drinks:{},exp:{},cash:{},note:''}}
-  const d=st.sale;if(lockedOutlet())d.outlet=lockedOutlet();
-  const stock=curStock();const nvv=x=>x==null||x===''||x===0?'':x;
+  const st=S.st;if(!st.sale){st.sale=sdLoad('sale',null)||{eid:uid('e'),outlet:defaultOutlet(),date:today(),lines:{},drinks:{},exp:{},cash:{},note:'',posIds:[]}}
+  const d=st.sale;if(lockedOutlet())d.outlet=lockedOutlet();else if(!allowedOutletList().includes(d.outlet))d.outlet=defaultOutlet();
+  const stock=curStock();const nvv=x=>x==null||x===''||x===0?'':x;const nv0s=x=>x==null||x===''?'':x;
+  const openPos=st.sb?getOpenPosOrders(S.data.pos||[],S.data.sales||[],d.date,d.outlet):[];
+  const openPosTotal=openPos.reduce((a,o)=>a+calcPosOrder(o,S.data.products,S.data.drinks).total,0);
+  const posIds=Array.isArray(d.posIds)?d.posIds:[];
+  const posBannerHtml=posIds.length
+    ?`<div class="draft-bar" style="background:var(--good-soft);border-color:var(--good)"><span><b>POS loaded (${posIds.length} orders · ${money(d.posTotal||openPosTotal)}):</b> Add today's costs, cash counted &amp; transfers below, then send to Owner.</span><span class="sp"></span>${openPos.length?'<button type="button" class="btn sm" data-act="sdLoadPos">Reload POS</button>':''}<button type="button" class="btn sm" data-act="sdClearPos">Clear</button></div>`
+    :(openPos.length?`<div class="draft-bar" style="background:var(--accent-soft);border-color:var(--accent)"><span><b>${openPos.length} open POS order(s) (${money(openPosTotal)})</b> found for ${esc(d.outlet)} on ${esc(d.date)}. Load them instead of retyping!</span><span class="sp"></span><button type="button" class="btn sm pri" data-act="sdLoadPos">Load today's POS</button></div>`:'');
   v.innerHTML=head+`<form id="sForm" autocomplete="off" onsubmit="return false"><h2>Daily sales report</h2><div class="hstats" id="hStats"></div>
+  <div id="posPrefillBar">${posBannerHtml}</div>
   <div class="card"><div class="fgrid">${outletSel('sOutlet',d.outlet)}<label class="f">Sales date<input type="date" id="sDate" value="${d.date}"></label><label class="f">Staff name<input value="${esc(S.st.ok.name||'')}" disabled></label></div><div id="dupWarn" class="note bad" hidden></div></div>
   <div class="sec"><h2>CP food<span class="hv" id="hCp"></span></h2><div class="card">${S.data.products.map(p=>{const l=d.lines[p.id]||{};const has=p.id in stock;
    return `<div class="prow"><div class="h"><b>${esc(p.name)}</b><span class="small" id="lt-${p.id}"></span></div><div class="small muted">${money(p.spk)}/pk (${p.ppk} pcs) · ${money(p.spc)}/pc${has?` · in stock ${packs(Math.max(stock[p.id],0),p.ppk)}`:''} <span id="rm-${p.id}" class="rmn"></span></div>
    <div class="in3"><label class="f">Packets<input type="number" inputmode="decimal" min="0" step="any" data-k="pk" data-id="${p.id}" id="pk-${p.id}" value="${nvv(l.pk)}"></label><label class="f">Loose pcs<input type="number" inputmode="decimal" min="0" step="any" data-k="pc" data-id="${p.id}" id="pc-${p.id}" value="${nvv(l.pc)}"></label><label class="f">Adjust ৳ (+/-)<input type="number" inputmode="decimal" step="any" data-k="adj" data-id="${p.id}" id="adj-${p.id}" value="${nvv(l.adj)}"></label></div></div>`}).join('')}</div></div>
   <div class="sec"><h2>Drinks<span class="hv" id="hDr"></span></h2><div class="card"><div class="fgrid">${S.data.drinks.map(x=>`<label class="f">${esc(x.name)} <span class="small">(${money(x.sell)})</span><input type="number" inputmode="numeric" min="0" step="1" data-dk="${x.id}" id="dr-${x.id}" value="${nvv((d.drinks[x.id]||{}).q)}"></label>`).join('')}</div></div></div>
   <div class="sec"><h2>Daily costs<span class="hv" id="hCost"></span></h2><div class="card">${[['run','Shop running'],['adm','Staff and admin'],['stock','Stock paid in cash today']].map(([g,t])=>`<div class="small muted" style="margin:${g==='run'?0:10}px 0 4px">${t}</div><div class="fgrid">${EXP.filter(e=>e[2]===g).map(([k,l])=>`<label class="f">${l}<input type="number" inputmode="decimal" min="0" step="any" data-ek="${k}" id="ex-${k}" value="${nvv(d.exp[k])}"></label>`).join('')}</div>`).join('')}</div></div>
-  <details class="card sec" ${Object.keys(d.cash).length?'open':''}><summary>Cash, dues and transfers</summary><div class="fgrid" style="margin-top:10px">${Object.entries(CASHF).filter(([k])=>!['wdCash','wdBank'].includes(k)).map(([k,l])=>`<label class="f">${l}<input type="number" inputmode="decimal" min="0" step="any" data-ck="${k}" id="ca-${k}" value="${nvv(d.cash[k])}"></label>`).join('')}</div><div class="note" id="cashNote"></div></details>
+  <details class="card sec" ${Object.keys(d.cash).length?'open':''}><summary>Cash, dues and transfers</summary><div class="fgrid" style="margin-top:10px">${Object.entries(CASHF).filter(([k])=>!['wdCash','wdBank'].includes(k)).map(([k,l])=>`<label class="f">${l}<input type="number" inputmode="decimal" min="0" step="any" data-ck="${k}" id="ca-${k}" value="${k==='counted'?nv0s(d.cash[k]):nvv(d.cash[k])}"></label>`).join('')}</div><div class="note" id="cashNote"></div></details>
   <div class="sec"><label class="f">Remarks<textarea id="sNote" rows="2">${esc(d.note||'')}</textarea></label></div><div id="failBox"></div></form>
-  <div class="sticky-sum"><div class="in"><div class="m">Total sell<b id="sumS">৳0</b></div><div class="m">Costs<b id="sumE">৳0</b></div><div class="m">Expected cash<b id="sumC">৳0</b></div><span class="sp"></span><button class="btn pri" data-act="sdSendSale">Send report</button></div></div>`;
+  <div class="sticky-sum"><div class="in"><div class="m">Total sell<b id="sumS">৳0</b></div><div class="m">Costs<b id="sumE">৳0</b></div><div class="m">Expected cash<b id="sumC">৳0</b></div><span class="sp"></span><button class="btn pri" data-act="sdSendSale">${posIds.length?'Send day-end report':'Send report'}</button></div></div>`;
   const dupC=()=>{const n=st.items.filter(i=>i.type==='sale'&&(i.payload||{}).date===d.date&&(i.payload||{}).outlet===d.outlet&&i.status!=='rejected').length;const w=$('#dupWarn');w.hidden=!n;w.textContent=n?`You already sent a report for ${dlong(d.date)} at ${d.outlet}. Sending again adds a second one.`:''};
+  const updPosBar=()=>{const box=$('#posPrefillBar');if(!box||!st.sb)return;const op=getOpenPosOrders(S.data.pos||[],S.data.sales||[],d.date,d.outlet);const ot=op.reduce((a,o)=>a+calcPosOrder(o,S.data.products,S.data.drinks).total,0);const pi=Array.isArray(d.posIds)?d.posIds:[];box.innerHTML=pi.length?`<div class="draft-bar" style="background:var(--good-soft);border-color:var(--good)"><span><b>POS loaded (${pi.length} orders · ${money(d.posTotal||ot)}):</b> Add today's costs, cash counted &amp; transfers below, then send to Owner.</span><span class="sp"></span>${op.length?'<button type="button" class="btn sm" data-act="sdLoadPos">Reload POS</button>':''}<button type="button" class="btn sm" data-act="sdClearPos">Clear</button></div>`:(op.length?`<div class="draft-bar" style="background:var(--accent-soft);border-color:var(--accent)"><span><b>${op.length} open POS order(s) (${money(ot)})</b> found for ${esc(d.outlet)} on ${esc(d.date)}. Load them instead of retyping!</span><span class="sp"></span><button type="button" class="btn sm pri" data-act="sdLoadPos">Load today's POS</button></div>`:'')};
   const sum=()=>{const s=sdSale(),c=calcSale(s);
     $('#hStats').innerHTML=`<span>Total sell <b>${money(c.sales)}</b></span><span>CP sell <b>${money(c.cpSales)}</b></span><span>Drinks <b>${money(c.drSales)}</b></span><span>Total cost <b>${money(c.cashExp)}</b></span>`;
     $('#hCp').textContent='CP sell '+money(c.cpSales);$('#hDr').textContent='Drinks '+money(c.drSales);$('#hCost').textContent='Total cost '+money(c.cashExp);
     $('#sumS').textContent=money(c.sales);$('#sumE').textContent=money(c.cashExp);$('#sumC').textContent=money(c.expected);
     for(const p of S.data.products){const l=s.lines[p.id];const e=$('#lt-'+p.id);if(e)e.textContent=l?money(l.pk*l.spk+l.pc*l.spc+num(l.adj)):'';const r=$('#rm-'+p.id);if(r){if(l&&p.id in stock){const left=stock[p.id]-(l.pk*p.ppk+l.pc);r.textContent='· left after sale '+packs(left,p.ppk);r.className='rmn'+(left<0?' neg':'')}else{r.textContent='';r.className='rmn'}}}
-    const cn=$('#cashNote');if(cn)cn.innerHTML=s.cash.counted?`Expected ${money(c.expected)} · counted ${money(s.cash.counted)} · difference <b class="${Math.abs(c.diff)<1?'good':'bad'}">${money(c.diff)}</b>`:`Expected cash in hand: <b>${money(c.expected)}</b>. Enter the counted cash to see any difference.`};
+    const cn=$('#cashNote');if(cn)cn.innerHTML=c.diff!=null?`Expected ${money(c.expected)} · counted ${money(s.cash.counted)} · difference <b class="${Math.abs(c.diff)<1?'good':'bad'}">${money(c.diff)}</b>`:`Expected cash in hand: <b>${money(c.expected)}</b>. Enter the counted cash to see any difference.`};
   $('#sForm').oninput=e=>{const t=e.target;
     if(t.dataset.k){(d.lines[t.dataset.id]=d.lines[t.dataset.id]||{})[t.dataset.k]=t.value}
     else if(t.dataset.dk){(d.drinks[t.dataset.dk]=d.drinks[t.dataset.dk]||{}).q=t.value}
     else if(t.dataset.ek)d.exp[t.dataset.ek]=t.value;else if(t.dataset.ck)d.cash[t.dataset.ck]=t.value;
-    else if(t.id==='sOutlet'){d.outlet=t.value;lsSet('cpfs-outlet',t.value);dupC()}else if(t.id==='sDate'){d.date=t.value;dupC()}else if(t.id==='sNote')d.note=t.value;
+    else if(t.id==='sOutlet'){d.outlet=t.value;d.posIds=[];d.posTotal=0;lsSet('cpfs-outlet',t.value);dupC();updPosBar()}else if(t.id==='sDate'){d.date=t.value;d.posIds=[];d.posTotal=0;dupC();updPosBar()}else if(t.id==='sNote')d.note=t.value;
     sdSave('sale',d);sum()};
   v.onclick=async e=>{const b=e.target.closest('[data-act]');if(!b)return;
+    if(b.dataset.act==='sdLoadPos'){loadPosIntoStaffSales(d.date,d.outlet);return}
+    if(b.dataset.act==='sdClearPos'){st.sale={eid:d.eid,outlet:d.outlet,date:d.date,lines:{},drinks:{},exp:{},cash:{},note:'',posIds:[]};sdSave('sale',st.sale);render();return}
     if(b.dataset.act==='copyCode'){try{await navigator.clipboard.writeText($('#codeBox').value);toast('Copied')}catch(err){$('#codeBox').select();toast('Press Copy on your keyboard')}}
     if(b.dataset.act==='sdSendSale'){const s=sdSale();
       if(!d.date){toast('Choose the sales date');return}
       if(!Object.keys(s.lines).length&&!Object.keys(s.drinks).length){toast('Enter at least one item sold');return}
       b.disabled=true;
-      const payload={outlet:d.outlet,date:d.date,lines:Object.fromEntries(Object.entries(s.lines).map(([k,l])=>[k,{pk:l.pk,pc:l.pc,adj:l.adj}])),drinks:Object.fromEntries(Object.entries(s.drinks).map(([k,x])=>[k,x.q])),exp:s.exp,cash:s.cash,note:s.note};
+      const payload={outlet:d.outlet,date:d.date,lines:Object.fromEntries(Object.entries(s.lines).map(([k,l])=>[k,{pk:l.pk,pc:l.pc,adj:l.adj}])),drinks:Object.fromEntries(Object.entries(s.drinks).map(([k,x])=>[k,x.q])),exp:s.exp,cash:s.cash,note:s.note,posIds:Array.isArray(d.posIds)?d.posIds:[]};
       if(await sdSubmit('sale',d.eid,payload,b)){try{localStorage.removeItem(sdKey('sale'))}catch(x){}st.sale=null;toast(st.file?'Report ready. Send it on WhatsApp.':'Report sent to the owner');go('s_hist')}}};
   dupC();sum();
 }
@@ -823,19 +967,71 @@ function vsPurchase(v,head){
       if(await sdSubmit('purchase',d.eid,payload,b)){try{localStorage.removeItem(sdKey('pur'))}catch(x){}st.pur=null;toast(st.file?'Purchase ready. Send it on WhatsApp.':'Purchase sent to the owner');go('s_hist')}}};
   tot();
 }
+function sbStaffStockMap(outlet){
+  const out={};
+  const counts=(S.data.counts||[]).filter(c=>c&&(c.outlet==='all'||!outlet||c.outlet===outlet)).sort((a,b)=>String(a.date||'').localeCompare(String(b.date||'')));
+  const countDates={};
+  for(const c of counts){out[c.pid]=num(c.actual);countDates[c.pid]=c.date||''}
+  const openPos=(S.data.pos||[]).filter(o=>o&&o.status!=='void'&&!o.settledSaleId&&(!outlet||(o.outlet||OUTLETS[0])===outlet));
+  for(const o of openPos){
+    for(const[id,l]of Object.entries(o.lines||{})){
+      if(!(id in out)||((o.date||'')<=countDates[id]&&countDates[id]))continue;
+      const p=prod(id);if(p)out[id]-=num(l.pk)*safePpk(l.ppk||p.ppk)+num(l.pc);
+    }
+    for(const[id,d]of Object.entries(o.drinks||{})){
+      if(!(id in out)||((o.date||'')<=countDates[id]&&countDates[id]))continue;
+      out[id]-=num(d.q);
+    }
+  }
+  return out;
+}
 function vsStock(v,head){
-  const s=curStock();
-  v.innerHTML=head+`<h2>Stock remaining</h2><div class="card scroll"><table><thead><tr><th>Product</th><th>Remaining</th><th>Status</th></tr></thead><tbody>${S.data.products.map(p=>{const x=s[p.id];if(x==null)return `<tr><td>${esc(p.name)}</td><td>–</td><td></td></tr>`;const st=x<=0?'out':x<=(p.minPk||0)*p.ppk?'low':'ok';return `<tr><td>${esc(p.name)}</td><td><b>${packs(Math.max(x,0),p.ppk)}</b></td><td><span class="tag ${st}">${st==='out'?'Out':st==='low'?'Low':'OK'}</span></td></tr>`}).join('')}</tbody></table></div>
+  const s=S.st.sb&&!(S.st.stock&&S.st.stock.s)?sbStaffStockMap(defaultOutlet()):curStock();
+  const hasAny=Object.keys(s).length>0;
+  v.innerHTML=head+`<h2>Stock remaining${S.st.sb?` · ${esc(defaultOutlet())}`:''}</h2><div class="card scroll"><table><thead><tr><th>Product</th><th>Remaining</th><th>Status</th></tr></thead><tbody>${S.data.products.map(p=>{const x=s[p.id];if(x==null)return `<tr><td>${esc(p.name)}</td><td>–</td><td></td></tr>`;const st=x<=0?'out':x<=(p.minPk||0)*p.ppk?'low':'ok';return `<tr><td>${esc(p.name)}</td><td><b>${packs(Math.max(x,0),p.ppk)}</b></td><td><span class="tag ${st}">${st==='out'?'Out':st==='low'?'Low':'OK'}</span></td></tr>`}).join('')}</tbody></table></div>
   <h2 style="margin-top:14px">Drinks</h2><div class="card scroll"><table><thead><tr><th>Drink</th><th>Remaining</th><th>Status</th></tr></thead><tbody>${S.data.drinks.filter(x=>x.active!==false).map(p=>{const x=s[p.id];if(x==null)return `<tr><td>${esc(p.name)}</td><td>–</td><td></td></tr>`;return `<tr><td>${esc(p.name)}</td><td><b>${Math.max(Math.round(x*100)/100,0)}</b></td><td><span class="tag ${x<=0?'out':'ok'}">${x<=0?'Out':'OK'}</span></td></tr>`}).join('')}</tbody></table></div>
-  <div class="note">${S.st.stock?'Updated '+fmtAt(S.st.stock.at)+'. ':''}${S.st.file?'Ask the owner for a new file to refresh these numbers.':'The numbers refresh when the owner opens the app.'}</div>`;
+  <div class="note">${S.st.sb?(hasAny?'Calculated from the latest physical stock count minus open POS orders (syncs live). Buy prices &amp; profit are hidden.':'No physical stock count has been recorded for this outlet yet. Ask the owner to record a stock count in Stock tab to see live remaining quantities here.'):(S.st.stock?'Updated '+fmtAt(S.st.stock.at)+'. ':'')+(S.st.file?'Ask the owner for a new file to refresh these numbers.':'')}</div>`;
 }
 function vsHome(v,head){
-  const st=S.st,X=st.stats,stock=curStock(),ts=today();
+  const st=S.st,X=st.stats,stock=st.sb&&!(st.stock&&st.stock.s)?sbStaffStockMap(defaultOutlet()):curStock(),ts=today();
+  const mine=st.items.filter(i=>i.type==='sale'&&(i.payload||{}).date===ts&&i.status!=='rejected').length;
+  const low=S.data.products.filter(p=>p.id in stock&&stock[p.id]<=(p.minPk||0)*p.ppk).map(p=>`<span class="tag ${stock[p.id]<=0?'out':'low'}">${esc(p.name)} ${stock[p.id]<=0?'out':'low'}</span>`).join(' ');
+  if(st.sb){
+    const allowed=allowedOutletList();
+    const todayPos=(S.data.pos||[]).filter(o=>o&&o.date===ts&&o.status!=='void'&&allowed.includes(o.outlet||OUTLETS[0]));
+    const openPos=todayPos.filter(o=>!o.settledSaleId);
+    const posAmt=todayPos.reduce((a,o)=>a+calcPosOrder(o,S.data.products,S.data.drinks).total,0);
+    const posCash=todayPos.filter(o=>(o.payMethod||'cash')==='cash').reduce((a,o)=>a+calcPosOrder(o,S.data.products,S.data.drinks).total,0);
+    const canPos=canAccessSection(S.sbProfile,'pos');
+    const canSale=canAccessSection(S.sbProfile,'sales');
+    v.innerHTML=head+`<h2>Today · ${dlong(ts)}</h2>
+    <div class="grid kpis">
+      ${kpi('POS Sales Today',money(posAmt),`${todayPos.length} order(s) across allowed outlets`)}
+      ${kpi('Cash / Digital',money(posCash),`Digital/Due ${money(posAmt-posCash)}`)}
+      ${kpi('Open POS Orders',openPos.length,openPos.length?'Ready for Day-End Report':'All posted / none open')}
+      ${kpi('Reports Sent Today',mine,'In History & Owner inbox')}
+    </div>
+    <div class="card sec">
+      <h3>Quick actions</h3>
+      <div class="row" style="margin-top:8px">
+        ${canPos?'<button type="button" class="btn pri" data-act="shGoPos">Open POS Counter</button>':''}
+        ${canSale&&openPos.length?'<button type="button" class="btn" data-act="shDayEnd">Load POS → Day-End Report</button>':(canSale?'<button type="button" class="btn" data-act="shGoSales">Daily Sales Report</button>':'')}
+        ${canAccessSection(S.sbProfile,'purchase')?'<button type="button" class="btn" data-act="shGoPur">Purchase Entry</button>':''}
+      </div>
+    </div>
+    <div class="card sec"><h2>Stock to watch</h2>${low||'<div class="muted">Nothing low right now.</div>'}</div>`;
+    v.onclick=e=>{
+      const b=e.target.closest('[data-act]');if(!b)return;
+      if(b.dataset.act==='shGoPos')go('pos');
+      if(b.dataset.act==='shGoSales')go('s_sales');
+      if(b.dataset.act==='shGoPur')go('s_purchase');
+      if(b.dataset.act==='shDayEnd')loadPosIntoStaffSales(ts,defaultOutlet());
+    };
+    return;
+  }
   const dm=X?Object.fromEntries(X.daily):{};
   const yd=dm[dAgo(1)]||0;let l7=0,n30=0,t30=0;for(let i=1;i<=7;i++)l7+=dm[dAgo(i)]||0;for(const[,a]of(X?X.daily:[])){t30+=a;n30++}
   const bars=[...Array(14)].map((_,i)=>{const d=dAgo(13-i);return[d,dm[d]||0]}),mx=Math.max(1,...bars.map(b=>b[1]));
-  const mine=st.items.filter(i=>i.type==='sale'&&(i.payload||{}).date===ts&&i.status!=='rejected').length;
-  const low=S.data.products.filter(p=>p.id in stock&&stock[p.id]<=(p.minPk||0)*p.ppk).map(p=>`<span class="tag ${stock[p.id]<=0?'out':'low'}">${esc(p.name)} ${stock[p.id]<=0?'out':'low'}</span>`).join(' ');
   v.innerHTML=head+`<h2>Today</h2>
   <div class="grid two"><div class="card kpi"><div class="l">Yesterday's sales</div><div class="v">${X?money(yd):'–'}</div></div><div class="card kpi"><div class="l">Last 7 days</div><div class="v">${X?money(l7):'–'}</div><div class="s">${n30?'avg '+money(t30/n30)+'/day':''}</div></div></div>
   <div class="card sec"><h2>Daily sales, last 14 days</h2>${X?`<div style="display:flex;align-items:flex-end;gap:4px;height:96px">${bars.map(([d,a])=>`<div title="${dlong(d)} ${money(a)}" style="flex:1;min-width:0;height:${Math.max(2,Math.round(a/mx*92))}px;background:var(--accent);border-radius:3px 3px 0 0;opacity:${a?1:.25}"></div>`).join('')}</div><div class="small muted" style="display:flex;justify-content:space-between;margin-top:4px"><span>${dlong(bars[0][0])}</span><span>${dlong(bars[13][0])}</span></div>`:'<div class="empty">No data yet.</div>'}</div>

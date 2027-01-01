@@ -59,17 +59,22 @@ export const PAY_METHODS = [
   { k: 'due', name: 'Due', cashKey: 'due' }
 ];
 
-export const SECTIONS = [
+export const STAFF_SECTIONS = [
   ['dash', 'Home'],
   ['pos', 'POS'],
   ['sales', 'Sales'],
   ['purchase', 'Buy'],
-  ['stock', 'Stock'],
+  ['stock', 'Stock']
+];
+
+export const OWNER_ONLY_SECTIONS = [
   ['outlook', 'Outlook'],
   ['records', 'Records'],
   ['setup', 'Setup'],
   ['staff', 'Admin']
 ];
+
+export const SECTIONS = [...STAFF_SECTIONS, ...OWNER_ONLY_SECTIONS];
 
 export const ALL_PERMS = SECTIONS.map(s => s[0]);
 

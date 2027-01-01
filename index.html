@@ -132,7 +132,11 @@ td.rem{background:var(--accent-soft)}
 .stk th:first-child,.stk td:first-child{position:sticky;left:0;background:var(--surface);z-index:1}
 .rmn{font-weight:600}.rmn.neg{color:var(--bad)}
 .credit{margin-top:28px;padding:14px 0;border-top:1px solid var(--line);text-align:center;font-size:12px;color:var(--muted);display:flex;flex-direction:column;gap:2px}
-@media (max-width:480px){nav.tabs button{font-size:11px;padding:8px 0}}
+@media (max-width:480px){nav.tabs{gap:2px;padding-left:4px;padding-right:4px}nav.tabs button{font-size:10.5px;padding:8px 2px;letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}
+.perm-chip.readonly{opacity:.6;cursor:not-allowed;background:var(--surface2)}
+.perm-chip.readonly input{cursor:not-allowed}
+.btn.danger-solid{background:var(--bad);color:#fff;border-color:var(--bad)}
+.btn.danger-solid:hover{filter:brightness(1.07)}
 @media (prefers-reduced-motion:no-preference){.card{transition:border-color .15s,transform .1s}}
 
 /* ---- Super Admin, POS & Offline Queue ---- */
@@ -286,17 +290,22 @@ const PAY_METHODS = [
   { k: 'due', name: 'Due', cashKey: 'due' }
 ];
 
-const SECTIONS = [
+const STAFF_SECTIONS = [
   ['dash', 'Home'],
   ['pos', 'POS'],
   ['sales', 'Sales'],
   ['purchase', 'Buy'],
-  ['stock', 'Stock'],
+  ['stock', 'Stock']
+];
+
+const OWNER_ONLY_SECTIONS = [
   ['outlook', 'Outlook'],
   ['records', 'Records'],
   ['setup', 'Setup'],
   ['staff', 'Admin']
 ];
+
+const SECTIONS = [...STAFF_SECTIONS, ...OWNER_ONLY_SECTIONS];
 
 const ALL_PERMS = SECTIONS.map(s => s[0]);
 
@@ -952,6 +961,70 @@ function findPosConflicts(sales, posOrders) {
 }
 
 /**
+ * Builds a sanitized day-end sales report prefill from open POS orders so staff
+ * can add daily costs, cash counted, and transfers without retyping items.
+ * Never includes buy prices or profit figures.
+ */
+function buildPosDayEndPrefill(posOrders, date, outlet, products, drinks, existingSales) {
+  const open = getOpenPosOrders(posOrders, existingSales || [], date, outlet);
+  const lines = {};
+  const drMap = {};
+  const cash = {};
+  const posIds = [];
+  let totalDiscount = 0;
+  let total = 0;
+  let cashTotal = 0;
+
+  for (const ord of open) {
+    posIds.push(ord.id);
+    const c = calcPosOrder(ord, products, drinks);
+    total += c.total;
+    totalDiscount += c.discount;
+    if ((ord.payMethod || 'cash') === 'cash') cashTotal += c.total;
+
+    for (const [id, l] of Object.entries(ord.lines || {})) {
+      const cur = lines[id] = lines[id] || { pk: 0, pc: 0, adj: 0 };
+      cur.pk += num(l.pk);
+      cur.pc += num(l.pc);
+    }
+    for (const [id, d] of Object.entries(ord.drinks || {})) {
+      const q = num(d.q);
+      if (!q) continue;
+      const cur = drMap[id] = drMap[id] || { q: 0 };
+      cur.q += q;
+    }
+    const pm = PAY_METHODS.find(x => x.k === (ord.payMethod || 'cash'));
+    if (pm && pm.cashKey && c.total > 0) {
+      cash[pm.cashKey] = Math.round((num(cash[pm.cashKey]) + c.total) * 100) / 100;
+    }
+  }
+
+  const exp = {};
+  if (totalDiscount > 0) {
+    const firstCp = Object.keys(lines)[0];
+    if (firstCp) {
+      lines[firstCp].adj = Math.round((num(lines[firstCp].adj) - totalDiscount) * 100) / 100;
+    } else {
+      exp.waste = Math.round(totalDiscount * 100) / 100;
+    }
+  }
+
+  return {
+    count: open.length,
+    total: Math.round(total * 100) / 100,
+    cashTotal: Math.round(cashTotal * 100) / 100,
+    digitalTotal: Math.round((total - cashTotal) * 100) / 100,
+    discount: Math.round(totalDiscount * 100) / 100,
+    lines,
+    drinks: drMap,
+    cash,
+    exp,
+    posIds,
+    note: open.length ? `POS day-end (${open.length} orders)` : ''
+  };
+}
+
+/**
  * Offline sync queue deduplication: keeps latest mutation per (col, id).
  */
 function enqueueSyncOp(queue, op) {
@@ -1272,7 +1345,8 @@ function vPos(v) {
     cartRows.push({ type: 'dr', id, name: m.name, sub: `${money(m.sell)}/unit`, q: num(x.q), amt: num(x.q) * num(m.sell) });
   }
 
-  const headerHtml = `${S.role === 'admin' ? '' : ''}${offlineNote}${conflictNote}
+  const staffCanSubmitDayEnd = S.role === 'staff' && S.mode === 'supabase' && canAccessSection(S.sbProfile, 'sales');
+  const headerHtml = `${offlineNote}${conflictNote}
     <div class="row" style="margin-bottom:10px">
       <h2>POS Counter</h2>
       <span class="sp"></span>
@@ -1283,6 +1357,7 @@ function vPos(v) {
       <button type="button" class="chip" data-psub="sell" aria-pressed="${d.sub === 'sell'}">New Order</button>
       <button type="button" class="chip" data-psub="orders" aria-pressed="${d.sub === 'orders'}">Today's Orders (${allPos.filter(o => o.status !== 'void').length}) · ${money(dayTotal)}</button>
       ${S.role === 'admin' && openToday.length ? `<button type="button" class="btn sm pri" style="margin-left:auto" data-act="posCloseDay">Close POS (${openToday.length}) → Sales</button>` : ''}
+      ${staffCanSubmitDayEnd && openToday.length ? `<button type="button" class="btn sm pri" style="margin-left:auto" data-act="posSendDayEnd">Send Day-End (${openToday.length}) →</button>` : ''}
     </div>`;
 
   if (d.sub === 'orders') {
@@ -1292,10 +1367,10 @@ function vPos(v) {
         ${kpi('POS Sales Today', money(dayTotal), `${allPos.filter(o => o.status !== 'void').length} paid orders`)}
         ${kpi('Cash Sales', money(dayCash), 'Cash drawer')}
         ${kpi('Digital / Due', money(dayDig), 'bKash, QR, Card, Apps, Due')}
-        ${kpi('Open (Unclosed)', openToday.length, openToday.length ? 'Live in Home & Stock' : 'All posted to Sales')}
+        ${kpi('Open (Unclosed)', openToday.length, openToday.length ? (S.role === 'admin' ? 'Live in Home & Stock' : 'Ready for Day-End Report') : 'All posted to Sales')}
       </div>
       <div class="card">
-        <div class="row" style="margin-bottom:8px"><h3>Orders — ${esc(d.outlet)} (${esc(d.date)})</h3><span class="sp"></span>${S.role === 'admin' && openToday.length ? '<button type="button" class="btn sm pri" data-act="posCloseDay">Close &amp; Post to Daily Sales</button>' : ''}</div>
+        <div class="row" style="margin-bottom:8px"><h3>Orders — ${esc(d.outlet)} (${esc(d.date)})</h3><span class="sp"></span>${S.role === 'admin' && openToday.length ? '<button type="button" class="btn sm pri" data-act="posCloseDay">Close &amp; Post to Daily Sales</button>' : ''}${staffCanSubmitDayEnd && openToday.length ? '<button type="button" class="btn sm pri" data-act="posSendDayEnd">Load into Day-End Report</button>' : ''}</div>
         ${sorted.length ? sorted.map(o => {
           const c = calcPosOrder(o, S.data.products, S.data.drinks);
           const pm = (PAY_METHODS.find(x => x.k === o.payMethod) || { name: o.payMethod }).name;
@@ -1317,7 +1392,7 @@ function vPos(v) {
           </div>`;
         }).join('') : '<div class="empty">No POS orders yet for this date and outlet.</div>'}
       </div>
-      <div class="note">Once you press <b>Close POS → Sales</b>, orders merge into the official Daily Sales Report so you can add daily costs (oil, gas, rent) and cash count — with zero double-counting!</div>`;
+      <div class="note">${S.role === 'admin' ? 'Once you press <b>Close POS → Sales</b>, orders merge into the official Daily Sales Report so you can add daily costs (oil, gas, rent) and cash count — with zero double-counting!' : 'At the end of the day, tap <b>Send Day-End →</b> to load all open POS orders into your Sales Report. Then add daily costs, cash counted &amp; transfers and send to the owner.'}</div>`;
     bindPosEvents(v, d);
     return;
   }
@@ -1504,6 +1579,7 @@ function bindPosEvents(v, d) {
     if (a === 'posClear') { clearPosCart(); render(); return; }
     if (a === 'syncNow') { await flushSyncQueue(true); return; }
     if (a === 'posCloseDay') { await closePosForDay(d.date, d.outlet); return; }
+    if (a === 'posSendDayEnd') { loadPosIntoStaffSales(d.date, d.outlet); return; }
     if (a === 'posReceipt') {
       const o = (S.data.pos || []).find(x => x.id === b.dataset.id);
       if (o) showReceiptModal(o);
@@ -1650,10 +1726,14 @@ function vSuperAdmin(v) {
   v.innerHTML = `${header}
     <div class="card">
       <b>Granular Role, Section &amp; Outlet Access</b>
-      <div class="note" style="margin:4px 0 0">Choose exactly which <b>sections</b> (Home, POS, Sales, Buy, Stock, Outlook, Records, Setup, Admin) and which <b>outlets</b> each staff member can access. Postgres RLS enforces POS &amp; outlet security on the server — staff never see buy prices or profit unless promoted to Owner.</div>
+      <div class="note" style="margin:4px 0 0">Choose which <b>sections</b> (Home, POS, Sales, Buy, Stock) and which <b>outlets</b> each staff member can access. Changes sync <b>live</b> to their phone. Postgres RLS keeps buy prices, profit, and admin tools strictly Super Admin only.</div>
     </div>
     <div class="card sec">
-      <h2>Users (${profs.length})</h2>
+      <div class="row" style="margin-bottom:4px">
+        <h2>Users (${profs.length})</h2>
+        <span class="sp"></span>
+        <button type="button" class="btn sm" data-act="saReloadCloud">Refresh</button>
+      </div>
       ${profs.length ? profs.map(p => {
         const isMe = S.me && p.id === S.me.id;
         const perms = normalizePermissions(p.role, p.permissions);
@@ -1667,11 +1747,15 @@ function vSuperAdmin(v) {
             <span class="sp"></span>
             <span class="small muted">${esc(p.email || '')}</span>
           </div>
-          ${p.role === 'owner' ? `<div class="small muted" style="margin-top:6px">Full access to all sections and all outlets.</div>${!isMe ? `<div class="row" style="margin-top:6px"><button type="button" class="btn sm" data-act="saDemote" data-id="${p.id}">Change to Staff</button></div>` : ''}` : `
+          ${p.role === 'owner' ? `<div class="small muted" style="margin-top:6px">Full access to all sections and all outlets.</div>${!isMe ? `<div class="row" style="gap:8px;margin-top:6px"><button type="button" class="btn sm" data-act="saDemote" data-id="${p.id}">Change to Staff</button><button type="button" class="btn sm danger-solid" data-act="saDeleteUser" data-id="${p.id}">Delete</button></div>` : ''}` : `
             <div style="margin-top:8px">
-              <div class="small muted">Section access</div>
+              <div class="small muted">Staff sections (live on mobile)</div>
               <div class="perm-grid">
-                ${SECTIONS.map(([k, lbl]) => `<label class="perm-chip"><input type="checkbox" data-pperm="${p.id}" value="${k}" ${perms.includes(k) ? 'checked' : ''}>${lbl}</label>`).join('')}
+                ${STAFF_SECTIONS.map(([k, lbl]) => `<label class="perm-chip"><input type="checkbox" data-pperm="${p.id}" value="${k}" ${perms.includes(k) ? 'checked' : ''}>${lbl}</label>`).join('')}
+              </div>
+              <div class="small muted" style="margin-top:6px">Super Admin only (protected by RLS — promote to Super Admin to grant)</div>
+              <div class="perm-grid">
+                ${OWNER_ONLY_SECTIONS.map(([, lbl]) => `<label class="perm-chip readonly"><input type="checkbox" disabled>${lbl}</label>`).join('')}
               </div>
             </div>
             <div style="margin-top:8px">
@@ -1685,16 +1769,39 @@ function vSuperAdmin(v) {
               <button type="button" class="btn sm pri" data-act="saSaveProf" data-id="${p.id}">Save access</button>
               ${p.active ? `<button type="button" class="btn sm danger" data-act="sbBlock" data-id="${p.id}">Block</button>` : `<button type="button" class="btn sm pri" data-act="sbApprove" data-id="${p.id}">Approve</button>`}
               <button type="button" class="btn sm" data-act="saPromote" data-id="${p.id}">Make Super Admin</button>
+              <button type="button" class="btn sm danger-solid" data-act="saDeleteUser" data-id="${p.id}">Delete</button>
             </div>
           `}
         </div>`;
       }).join('') : '<div class="empty">No user accounts yet.</div>'}
+      <div class="note">Deleting a user permanently removes their login, profile, and unapproved submissions. Approved sales, purchases, and POS orders stay intact.</div>
     </div>
     <div class="card sec">
       <h2>Entries waiting (${pend.length})</h2>
-      ${pend.length ? pend.map(it => `<div class="srow"><div class="row" style="gap:8px"><b>${esc(it.staff_name || 'Staff')}</b><span class="sp"></span><span class="small muted">${fmtAt(new Date(it.created_at).getTime())}</span></div>
-        <div>${it.type === 'sale' ? 'Sales' : 'Purchase'} · ${esc(it.outlet || '')} · ${dlong(it.entry_date || today())}</div>
-        <div class="row" style="gap:8px;margin-top:6px"><button type="button" class="btn sm pri" data-act="sbImp" data-id="${it.id}">Approve &amp; add</button><button type="button" class="btn sm danger" data-act="sbRej" data-id="${it.id}">Reject</button></div></div>`).join('') : '<div class="empty">Nothing waiting in inbox.</div>'}
+      ${pend.length ? pend.map(it => {
+        const P = it.payload || {};
+        const posCnt = Array.isArray(P.posIds) ? P.posIds.length : 0;
+        const openPosMatch = it.type === 'sale' ? getOpenPosOrders(S.data.pos || [], S.data.sales || [], it.entry_date || P.date, it.outlet || P.outlet) : [];
+        let preview = '';
+        try {
+          if (it.type === 'sale') {
+            const tmp = draftToSale({ id: 'x', outlet: P.outlet || it.outlet, date: P.date || it.entry_date, staff: 'x', lines: Object.fromEntries(Object.entries(P.lines || {}).map(([k, l]) => [k, { pk: l.pk, pc: l.pc, adj: l.adj }])), drinks: Object.fromEntries(Object.entries(P.drinks || {}).map(([k, q]) => [k, { q }])), exp: P.exp || {}, cash: P.cash || {}, note: '' });
+            const c = calcSale(tmp);
+            preview = `Sales ${money(c.sales)} · Costs ${money(c.cashExp)}${c.diff != null ? ` · Cash diff ${money(c.diff)}` : ''}`;
+          } else {
+            let t = 0;
+            for (const l of Object.values(P.lines || {})) t += num(l.q) * num(l.rate);
+            for (const l of Object.values(P.sup || {})) t += num(l.q) * num(l.rate);
+            for (const l of Object.values(P.dr || {})) t += num(l.q) * num(l.rate);
+            preview = `Purchase ${money(t)}`;
+          }
+        } catch (e) { preview = ''; }
+        return `<div class="srow"><div class="row" style="gap:8px"><b>${esc(it.staff_name || 'Staff')}</b>${posCnt ? `<span class="tag ok">POS ×${posCnt}</span>` : ''}<span class="sp"></span><span class="small muted">${fmtAt(new Date(it.created_at).getTime())}</span></div>
+        <div>${it.type === 'sale' ? 'Sales' : 'Purchase'} · ${esc(it.outlet || '')} · ${dlong(it.entry_date || today())}${preview ? ` · <b>${esc(preview)}</b>` : ''}</div>
+        ${!posCnt && openPosMatch.length ? `<div class="small" style="color:var(--warn);margin-top:2px">Note: ${openPosMatch.length} open POS order(s) exist for this date &amp; outlet.</div>` : ''}
+        ${posCnt ? `<div class="small muted" style="margin-top:2px">Approving saves the full day-end report and marks these ${posCnt} POS order(s) as Posted (no double-counting).</div>` : ''}
+        <div class="row" style="gap:8px;margin-top:6px"><button type="button" class="btn sm pri" data-act="sbImp" data-id="${it.id}">Approve &amp; add</button><button type="button" class="btn sm danger" data-act="sbRej" data-id="${it.id}">Reject</button></div></div>`;
+      }).join('') : '<div class="empty">Nothing waiting in inbox.</div>'}
       ${recent.length ? `<div class="small muted" style="margin:10px 0 4px">Recently handled</div>${recent.map(it => `<div class="orow"><span>${esc(it.staff_name || 'Staff')} · ${it.type === 'sale' ? 'Sales' : 'Purchase'} · ${esc(it.outlet)} · ${dlong(it.entry_date || today())}</span><span class="tag ${it.status === 'imported' ? 'ok' : 'out'}">${it.status === 'imported' ? 'Added' : 'Rejected'}</span></div>`).join('')}` : ''}
     </div>`;
 
@@ -1715,6 +1822,12 @@ function vSuperAdmin(v) {
     const b = e.target.closest('[data-act]'); if (!b) return;
     const a = b.dataset.act, id = b.dataset.id;
     try {
+      if (a === 'saReloadCloud') {
+        b.disabled = true;
+        await sbLoadOwnerData();
+        toast('Refreshed users & cloud data');
+        render();
+      }
       if (a === 'saSaveProf') {
         const perms = [...v.querySelectorAll(`input[data-pperm="${id}"]:checked`)].map(c => c.value);
         let outs = [...v.querySelectorAll(`input[data-pout="${id}"]:checked`)].map(c => c.value);
@@ -1724,8 +1837,19 @@ function vSuperAdmin(v) {
         if (error) throw error;
         const p = S.sbProfiles.find(x => x.id === id);
         if (p) { p.permissions = perms; p.outlets = outs; p.outlet = primaryOutlet; }
-        toast('Access permissions saved');
+        toast('Access permissions saved (synced live)');
         render();
+      }
+      if (a === 'saDeleteUser') {
+        armDelete(b, async () => {
+          b.disabled = true;
+          const { data: res, error } = await S.sb.rpc('admin_delete_user', { p_user_id: id });
+          if (error) throw error;
+          S.sbProfiles = (S.sbProfiles || []).filter(x => x.id !== id);
+          S.sbInbox = (S.sbInbox || []).filter(x => x.submitted_by !== id);
+          toast(res && res.deleted ? 'User permanently deleted' : 'User removed');
+          render();
+        });
       }
       if (a === 'sbApprove' || a === 'sbBlock') {
         const active = a === 'sbApprove';
@@ -1950,12 +2074,12 @@ const Store={
   async save(col,obj){
     const before=col==='audit'?null:((S.data[col]||[]).find(x=>x.id===obj.id)||null);
     await this._save(col,obj);
-    if(col!=='audit')logAudit(before?'edit':'add',col,obj.id,before,obj);
+    if(col!=='audit'&&!(S.mode==='supabase'&&S.role==='staff'))logAudit(before?'edit':'add',col,obj.id,before,obj);
   },
   async remove(col,id){
     const before=(S.data[col]||[]).find(x=>x.id===id)||null;
     await this._remove(col,id);
-    if(col!=='audit')logAudit('delete',col,id,before,null);
+    if(col!=='audit'&&!(S.mode==='supabase'&&S.role==='staff'))logAudit('delete',col,id,before,null);
   },
   persist(){
     if(S.data.audit.length>MAX_AUDIT)S.data.audit=S.data.audit.sort((a,b)=>b.at-a.at).slice(0,MAX_AUDIT);
@@ -2005,6 +2129,107 @@ async function initSupabase(cfg){
 const PROFILE_COLS='id,full_name,email,role,outlet,outlets,permissions,active,created_at,updated_at';
 const SUB_COLS='id,type,outlet,entry_date,staff_name,payload,status,submitted_by,created_at,reviewed_at';
 const MAIN_COLS=COLS.filter(c=>c!=='audit');
+function buildStaffTabs(prof){
+  const tabs=[];
+  if(canAccessSection(prof,'dash'))tabs.push(['s_home','Home']);
+  if(canAccessSection(prof,'pos'))tabs.push(['pos','POS']);
+  if(canAccessSection(prof,'sales'))tabs.push(['s_sales','Sales']);
+  if(canAccessSection(prof,'purchase'))tabs.push(['s_purchase','Buy']);
+  if(canAccessSection(prof,'stock'))tabs.push(['s_stock','Stock']);
+  tabs.push(['s_hist','History']);
+  return tabs;
+}
+function staffSoftRender(){
+  if((S.tab==='s_sales'||S.tab==='s_purchase')&&$('#sForm'))return;
+  if(S.tab==='pos'&&$('#posCartPanel')&&S.pos&&Object.keys(S.pos.lines||{}).length+Object.keys(S.pos.drinks||{}).length>0)return;
+  render();
+}
+async function handleDeletedOwnAccount(){
+  stopSupabaseRealtime();
+  if(S.sb){try{await S.sb.auth.signOut()}catch(e){}}
+  S.sbProfile=null;
+  S.st=null;
+  S.role='admin';
+  TABS=[['dash','Home'],['pos','POS'],['sales','Sales'],['purchase','Buy'],['stock','Stock'],['outlook','Outlook'],['records','Records'],['setup','Setup'],['staff','Admin']];
+  if(!TABS.some(x=>x[0]===S.tab))S.tab='dash';
+  startLocal();
+  toast('Your account was removed by the owner.');
+}
+async function applyStaffProfile(prof,notify){
+  if(!prof){await handleDeletedOwnAccount();return}
+  if(prof.role==='owner'&&prof.active){
+    S.sbProfile=prof;S.who=prof.full_name||S.me.name||'Owner';
+    S.role='admin';S.mode='supabase';
+    TABS=[['dash','Home'],['pos','POS'],['sales','Sales'],['purchase','Buy'],['stock','Stock'],['outlook','Outlook'],['records','Records'],['setup','Setup'],['staff','Admin']];
+    await sbLoadOwnerData();
+    await flushSyncQueue(true);
+    sbSubscribeOwner();
+    setPill();render();
+    if(notify)toast('You were promoted to Super Admin!');
+    return;
+  }
+  const prevTab=S.tab;
+  const prevKey=JSON.stringify([S.sbProfile&&S.sbProfile.active,S.sbProfile&&S.sbProfile.role,S.sbProfile&&S.sbProfile.outlet,S.sbProfile&&S.sbProfile.outlets,S.sbProfile&&S.sbProfile.permissions]);
+  const nextKey=JSON.stringify([prof.active,prof.role,prof.outlet,prof.outlets,prof.permissions]);
+  const wasActive=Boolean(S.sbProfile&&S.sbProfile.active);
+  S.sbProfile=prof;S.who=prof.full_name||S.me.name||'User';S.role='staff';S.mode='supabase';
+  TABS=buildStaffTabs(prof);
+  const tabRevoked=!TABS.some(x=>x[0]===S.tab);
+  if(tabRevoked)S.tab=TABS[0][0];
+  if(!S.st||!S.st.sb){
+    S.st={uid:S.me.id,sb:true,ok:null,req:null,main:null,stock:null,stats:null,items:[],sale:null,pur:null};
+    COLS.forEach(c=>S.loaded[c]=true);
+  }
+  S.st.ok=prof.active?{status:'active',name:prof.full_name||S.me.name,outlet:prof.outlet||'any',outlets:prof.outlets}:null;
+  S.st.req=prof.active?null:{name:prof.full_name||S.me.name,device:'Cloud account'};
+  if(prof.active&&(!wasActive||!S.st.main||prevKey!==nextKey)){
+    await Promise.all([sbLoadStaffCatalog(),sbLoadStaffPos(),sbLoadStaffItems()]);
+  }
+  if(S.pos&&!allowedOutletList().includes(S.pos.outlet))S.pos.outlet=defaultOutlet();
+  setPill();drawTabs();
+  if(notify&&prevKey!==nextKey)toast(prof.active?'Access updated by Admin':'Your account access was paused');
+  if(tabRevoked||prevTab!==S.tab||!wasActive!==!prof.active||!prof.active)render();
+  else staffSoftRender();
+}
+async function sbRefreshStaffProfile(showToast){
+  if(!S.sb||!S.me||!S.me.id||!navigator.onLine)return;
+  try{
+    const {data:prof,error}=await S.sb.from('profiles').select(PROFILE_COLS).eq('id',S.me.id).maybeSingle();
+    if(error)throw error;
+    if(!prof){await handleDeletedOwnAccount();return}
+    if(S.role==='admin'&&prof.role==='owner'&&prof.active){S.sbProfile=prof;return}
+    await applyStaffProfile(prof,false);
+    if(prof.active)await Promise.all([sbLoadStaffCatalog(),sbLoadStaffPos(),sbLoadStaffItems()]);
+    if(showToast){render();toast('Synced latest access & data')}
+  }catch(err){if(showToast)toast('Could not refresh: '+(err.message||'offline'))}
+}
+function sbSubscribeStaff(uid){
+  stopSupabaseRealtime();
+  S.sbSub=S.sb.channel('cpfs-staff-sync-'+uid)
+    .on('postgres_changes',{event:'*',schema:'public',table:'profiles',filter:`id=eq.${uid}`},async payload=>{
+      if(payload.eventType==='DELETE'){await handleDeletedOwnAccount();return}
+      if(payload.new)await applyStaffProfile(payload.new,true);
+    })
+    .on('postgres_changes',{event:'*',schema:'public',table:'staff_catalog'},async()=>{
+      if(S.sbProfile&&S.sbProfile.active){await sbLoadStaffCatalog();staffSoftRender()}
+    })
+    .on('postgres_changes',{event:'*',schema:'public',table:'shop_docs'},payload=>{
+      const ev=payload.eventType,n=payload.new,o=payload.old;
+      const col=(n&&n.col)||(o&&o.col);
+      if(!['pos','counts','settings'].includes(col))return;
+      if(ev==='DELETE'&&o&&S.data[col]){S.data[col]=S.data[col].filter(x=>x.id!==o.id);staffSoftRender();return}
+      if(n&&S.data[col]){const obj={...(n.data||{}),id:n.id};const a=S.data[col],i=a.findIndex(x=>x.id===n.id);i<0?a.push(obj):a[i]=obj;staffSoftRender()}
+    })
+    .on('postgres_changes',{event:'*',schema:'public',table:'staff_submissions',filter:`submitted_by=eq.${uid}`},async()=>{
+      if(S.st&&S.st.sb){await sbLoadStaffItems();if(S.tab==='s_hist'||S.tab==='s_home')render()}
+    })
+    .subscribe();
+}
+document.addEventListener('visibilitychange',()=>{
+  if(document.visibilityState!=='visible'||S.mode!=='supabase'||!S.sb||!navigator.onLine)return;
+  flushSyncQueue(false);
+  if(S.role==='staff')sbRefreshStaffProfile(false);
+});
 async function attachSupabaseSession(session){
   const u=session.user;S.me={id:u.id,email:u.email||'',name:(u.user_metadata&&u.user_metadata.full_name)||u.email||'User'};
   const {data:prof,error:pErr}=await S.sb.from('profiles').select(PROFILE_COLS).eq('id',u.id).maybeSingle();
@@ -2018,18 +2243,12 @@ async function attachSupabaseSession(session){
     setPill();render();
   }else{
     S.role='staff';S.mode='supabase';
-    const tabs=[];
-    if(canAccessSection(prof,'dash'))tabs.push(['s_home','Home']);
-    if(canAccessSection(prof,'pos'))tabs.push(['pos','POS']);
-    if(canAccessSection(prof,'sales'))tabs.push(['s_sales','Sales']);
-    if(canAccessSection(prof,'purchase'))tabs.push(['s_purchase','Buy']);
-    if(canAccessSection(prof,'stock'))tabs.push(['s_stock','Stock']);
-    tabs.push(['s_hist','History']);
-    TABS=tabs;
+    TABS=buildStaffTabs(prof);
     if(!TABS.some(x=>x[0]===S.tab))S.tab=TABS[0][0];
     S.st={uid:u.id,sb:true,ok:prof.active?{status:'active',name:prof.full_name||S.me.name,outlet:prof.outlet||'any',outlets:prof.outlets}:null,req:prof.active?null:{name:prof.full_name||S.me.name,device:'Cloud account'},main:null,stock:null,stats:null,items:[],sale:null,pur:null};
     COLS.forEach(c=>S.loaded[c]=true);
-    if(prof.active){await sbLoadStaffCatalog();await sbLoadStaffPos();await sbLoadStaffItems();await flushSyncQueue(true)}
+    if(prof.active){await Promise.all([sbLoadStaffCatalog(),sbLoadStaffPos(),sbLoadStaffItems()]);await flushSyncQueue(true)}
+    sbSubscribeStaff(u.id);
     setPill();render();
   }
 }
@@ -2089,7 +2308,10 @@ function sbSubscribeOwner(){
     })
     .on('postgres_changes',{event:'*',schema:'public',table:'profiles'},async()=>{
       const {data:profs}=await S.sb.from('profiles').select(PROFILE_COLS).order('created_at',{ascending:true});
-      S.sbProfiles=profs||[];if(S.tab==='staff')softRender();
+      S.sbProfiles=profs||[];
+      const mine=S.me&&S.sbProfiles.find(x=>x.id===S.me.id);
+      if(S.me&&(!mine||mine.role!=='owner'||!mine.active)){await applyStaffProfile(mine||null,true);return}
+      if(S.tab==='staff')softRender();
     })
     .subscribe();
 }
@@ -2357,7 +2579,16 @@ async function importEntry(uid,it,manual){
   try{
     if(it.type==='sale'){
       const s=draftToSale({id:'s_'+it.id,outlet:P.outlet,date:P.date,staff:by,lines:Object.fromEntries(Object.entries(P.lines||{}).map(([k,l])=>[k,{pk:l.pk,pc:l.pc,adj:l.adj}])),drinks:Object.fromEntries(Object.entries(P.drinks||{}).map(([k,q])=>[k,{q}])),exp:P.exp||{},cash:P.cash||{},note:P.note||''});
-      s.src='staff';await Store.save('sales',s);msg=`${dlong(s.date)} · ${s.outlet} · sales ${money(calcSale(s).sales)}`;
+      const posIds=Array.isArray(P.posIds)?[...new Set(P.posIds.filter(Boolean))]:[];
+      if(posIds.length){s.src='staff+pos';s.posIds=posIds;s.posCount=posIds.length}else{s.src='staff'}
+      await Store.save('sales',s);
+      if(posIds.length){
+        for(const pid of posIds){
+          const ord=(S.data.pos||[]).find(o=>o&&o.id===pid&&!o.settledSaleId);
+          if(ord)await Store.save('pos',{...ord,settledSaleId:s.id});
+        }
+      }
+      msg=`${dlong(s.date)} · ${s.outlet} · sales ${money(calcSale(s).sales)}${posIds.length?` (${posIds.length} POS posted)`:''}`;
     }else{
       const u=draftToPur({id:'u_'+it.id,outlet:P.outlet,date:P.date,staff:by,lines:Object.fromEntries(Object.entries(P.lines||{}).map(([k,l])=>[k,{q:l.q,rate:l.rate}])),sup:Object.fromEntries(Object.entries(P.sup||{}).map(([k,l])=>[k,{q:l.q,rate:l.rate}])),dr:Object.fromEntries(Object.entries(P.dr||{}).map(([k,l])=>[k,{q:l.q,rate:l.rate}])),note:P.note||''});
       u.src='staff';await Store.save('purchases',u);msg=`${dlong(u.date)} · ${u.outlet} · purchase ${money(calcPur(u).total)}`;
@@ -2525,9 +2756,15 @@ function codeCard(it,title,intro){
   const msg=entryMsg(it),wa=(S.file&&S.file.wa)||'';
   return `<div class="card sec"><h2>${title}</h2><p class="muted">${intro}</p><textarea id="codeBox" rows="4" readonly>${esc(msg)}</textarea><div class="row" style="margin-top:8px"><button class="btn" data-act="copyCode">Copy</button><a class="btn pri" target="_blank" rel="noopener" href="https://wa.me/${wa}?text=${encodeURIComponent(msg)}">Send on WhatsApp</a></div></div>`;
 }
+document.addEventListener('click',e=>{
+  if(e.target.closest('[data-act="sbRefreshAccess"]')){sbRefreshStaffProfile(true)}
+});
 function renderStaff(v){
   const st=S.st;
-  const head=`<div class="hero" style="margin-bottom:12px"><div class="ht"><h1>CP Five Star</h1><p>${st.ok&&st.ok.status==='active'?`Staff entry · ${esc(st.ok.name)}${st.ok.outlet&&st.ok.outlet!=='any'?' · '+esc(st.ok.outlet):''}`:'Staff entry'}</p></div><div class="art">${ART.burger}${ART.cup}</div></div>`;
+  const outLabel=allowedOutletList();
+  const outTxt=st.ok&&st.ok.status==='active'?(outLabel.length===activeOutletsList().length?'All outlets':outLabel.join(', ')):'';
+  const refBtn=st.sb?'<button type="button" class="btn sm" style="align-self:flex-start" data-act="sbRefreshAccess">Refresh</button>':'';
+  const head=`<div class="hero" style="margin-bottom:12px"><div class="ht"><h1>CP Five Star</h1><p>${st.ok&&st.ok.status==='active'?`Staff entry · ${esc(st.ok.name)}${outTxt?' · '+esc(outTxt):''}`:'Staff entry'}</p></div>${refBtn}<div class="art">${ART.burger}${ART.cup}</div></div>`;
   $('#tabs').hidden=!(st.ok&&st.ok.status==='active');
   if(!st.uid){v.innerHTML=head+'<div class="card"><h2>Sign in needed</h2><p class="muted">The app cannot tell who you are. Open it from claude.ai while signed in, using the email the owner shared it with.</p></div>';return}
   if(st.file&&!st.ok){
@@ -2538,7 +2775,7 @@ function renderStaff(v){
   if(st.err&&!st.ok){v.innerHTML=head+`<div class="card"><h2>No access</h2><p class="muted">${esc(st.err)}</p></div>`;return}
   if(st.ok&&st.ok.status==='blocked'){v.innerHTML=head+'<div class="card"><h2>Access stopped</h2><p class="muted">The owner has stopped access for this account. Please contact the owner.</p></div>';return}
   if(!(st.ok&&st.ok.status==='active')){
-    if(st.req){v.innerHTML=head+`<div class="card"><h2>Waiting for approval</h2><p class="muted">Your request was sent as <b>${esc(st.req.name)}</b> on <b>${esc(st.req.device||'')}</b>. Open this page again after the owner approves you.</p></div>`;return}
+    if(st.req){v.innerHTML=head+`<div class="card"><h2>Waiting for approval</h2><p class="muted">Your request was sent as <b>${esc(st.req.name)}</b> on <b>${esc(st.req.device||'')}</b>. This screen updates automatically once the owner approves you.</p>${st.sb?'<button type="button" class="btn sm" style="margin-top:8px" data-act="sbRefreshAccess">Check approval now</button>':''}</div>`;return}
     v.innerHTML=head+`<div class="card"><h2>Request access</h2><div class="fgrid"><label class="f">Your name<input id="rqName" value="${esc((S.me&&S.me.name)||'')}" placeholder="Full name"></label><label class="f">This device<input id="rqDev" value="${esc(guessDevice())}" placeholder="e.g. Rahim, Samsung phone"></label></div>
      <div class="row" style="margin-top:10px"><button class="btn pri" data-act="rq">Request access</button></div><div class="note">The owner approves each staff member and device name before entries are accepted.</div></div>`;
     v.onclick=async e=>{const b=e.target.closest('[data-act="rq"]');if(!b)return;const n=$('#rqName').value.trim(),d=$('#rqDev').value.trim();if(!n){toast('Enter your name');return}
@@ -2547,8 +2784,29 @@ function renderStaff(v){
   if(!st.main){v.innerHTML=head+'<div class="card"><h2>Not ready</h2><p class="muted">The owner needs to open the app once so your product list can load. Try again in a minute.</p></div>';return}
   ({s_home:vsHome,s_sales:vsSales,s_purchase:vsPurchase,s_stock:vsStock,s_hist:vsHist}[S.tab]||vsHome)(v,head);
 }
-const lockedOutlet=()=>{const o=S.st.ok&&S.st.ok.outlet;return o&&o!=='any'?o:null};
-const outletSel=(id,cur)=>{const lo=lockedOutlet();return `<label class="f">Outlet name<select id="${id}" ${lo?'disabled':''}>${OUTLETS.map(o=>`<option ${(lo||cur)===o?'selected':''}>${o}</option>`).join('')}</select></label>`};
+const lockedOutlet=()=>{const list=allowedOutletList();return list.length===1?list[0]:null};
+const outletSel=(id,cur)=>{const list=allowedOutletList();const pick=list.includes(cur)?cur:(list[0]||OUTLETS[0]);return `<label class="f">Outlet name<select id="${id}" ${list.length===1?'disabled':''}>${list.map(o=>`<option ${pick===o?'selected':''}>${esc(o)}</option>`).join('')}</select></label>`};
+function loadPosIntoStaffSales(date,outlet){
+  if(!S.st)return;
+  const pf=buildPosDayEndPrefill(S.data.pos||[],date,outlet,S.data.products,S.data.drinks,[]);
+  if(!pf.count){toast('No open POS orders for '+outlet+' on '+date);return}
+  const prev=S.st.sale||sdLoad('sale',null)||{};
+  S.st.sale={
+    eid:prev.eid||uid('e'),
+    outlet,
+    date,
+    lines:pf.lines,
+    drinks:pf.drinks,
+    exp:{...(prev.exp||{}),...(pf.exp||{})},
+    cash:{...(prev.cash||{}),...pf.cash},
+    note:pf.note,
+    posIds:pf.posIds,
+    posTotal:pf.total
+  };
+  sdSave('sale',S.st.sale);
+  toast(`Loaded ${pf.count} POS order(s) · ${money(pf.total)}. Add daily costs & cash count, then send!`);
+  go('s_sales');
+}
 function sdSale(){return draftToSale({id:null,outlet:S.st.sale.outlet,date:S.st.sale.date,staff:S.st.ok.name||'',lines:Object.fromEntries(Object.entries(S.st.sale.lines).map(([k,l])=>[k,{pk:l.pk,pc:l.pc,adj:l.adj}])),drinks:Object.fromEntries(Object.entries(S.st.sale.drinks).map(([k,x])=>[k,{q:x.q}])),exp:S.st.sale.exp,cash:S.st.sale.cash,note:S.st.sale.note||''})}
 function sendFailCard(type,eid,payload){return codeCard({id:eid,type,staffName:S.st.ok.name,payload},'Could not send online','Your entry is saved on this phone. Send this to the owner on WhatsApp and the owner can add it.')}
 async function sdSubmit(type,eid,payload,btn){
@@ -2568,39 +2826,49 @@ async function sdSubmit(type,eid,payload,btn){
   }
 }
 function vsSales(v,head){
-  const st=S.st;if(!st.sale){st.sale=sdLoad('sale',null)||{eid:uid('e'),outlet:lockedOutlet()||lsGet('cpfs-outlet',OUTLETS[0]),date:today(),lines:{},drinks:{},exp:{},cash:{},note:''}}
-  const d=st.sale;if(lockedOutlet())d.outlet=lockedOutlet();
-  const stock=curStock();const nvv=x=>x==null||x===''||x===0?'':x;
+  const st=S.st;if(!st.sale){st.sale=sdLoad('sale',null)||{eid:uid('e'),outlet:defaultOutlet(),date:today(),lines:{},drinks:{},exp:{},cash:{},note:'',posIds:[]}}
+  const d=st.sale;if(lockedOutlet())d.outlet=lockedOutlet();else if(!allowedOutletList().includes(d.outlet))d.outlet=defaultOutlet();
+  const stock=curStock();const nvv=x=>x==null||x===''||x===0?'':x;const nv0s=x=>x==null||x===''?'':x;
+  const openPos=st.sb?getOpenPosOrders(S.data.pos||[],S.data.sales||[],d.date,d.outlet):[];
+  const openPosTotal=openPos.reduce((a,o)=>a+calcPosOrder(o,S.data.products,S.data.drinks).total,0);
+  const posIds=Array.isArray(d.posIds)?d.posIds:[];
+  const posBannerHtml=posIds.length
+    ?`<div class="draft-bar" style="background:var(--good-soft);border-color:var(--good)"><span><b>POS loaded (${posIds.length} orders · ${money(d.posTotal||openPosTotal)}):</b> Add today's costs, cash counted &amp; transfers below, then send to Owner.</span><span class="sp"></span>${openPos.length?'<button type="button" class="btn sm" data-act="sdLoadPos">Reload POS</button>':''}<button type="button" class="btn sm" data-act="sdClearPos">Clear</button></div>`
+    :(openPos.length?`<div class="draft-bar" style="background:var(--accent-soft);border-color:var(--accent)"><span><b>${openPos.length} open POS order(s) (${money(openPosTotal)})</b> found for ${esc(d.outlet)} on ${esc(d.date)}. Load them instead of retyping!</span><span class="sp"></span><button type="button" class="btn sm pri" data-act="sdLoadPos">Load today's POS</button></div>`:'');
   v.innerHTML=head+`<form id="sForm" autocomplete="off" onsubmit="return false"><h2>Daily sales report</h2><div class="hstats" id="hStats"></div>
+  <div id="posPrefillBar">${posBannerHtml}</div>
   <div class="card"><div class="fgrid">${outletSel('sOutlet',d.outlet)}<label class="f">Sales date<input type="date" id="sDate" value="${d.date}"></label><label class="f">Staff name<input value="${esc(S.st.ok.name||'')}" disabled></label></div><div id="dupWarn" class="note bad" hidden></div></div>
   <div class="sec"><h2>CP food<span class="hv" id="hCp"></span></h2><div class="card">${S.data.products.map(p=>{const l=d.lines[p.id]||{};const has=p.id in stock;
    return `<div class="prow"><div class="h"><b>${esc(p.name)}</b><span class="small" id="lt-${p.id}"></span></div><div class="small muted">${money(p.spk)}/pk (${p.ppk} pcs) · ${money(p.spc)}/pc${has?` · in stock ${packs(Math.max(stock[p.id],0),p.ppk)}`:''} <span id="rm-${p.id}" class="rmn"></span></div>
    <div class="in3"><label class="f">Packets<input type="number" inputmode="decimal" min="0" step="any" data-k="pk" data-id="${p.id}" id="pk-${p.id}" value="${nvv(l.pk)}"></label><label class="f">Loose pcs<input type="number" inputmode="decimal" min="0" step="any" data-k="pc" data-id="${p.id}" id="pc-${p.id}" value="${nvv(l.pc)}"></label><label class="f">Adjust ৳ (+/-)<input type="number" inputmode="decimal" step="any" data-k="adj" data-id="${p.id}" id="adj-${p.id}" value="${nvv(l.adj)}"></label></div></div>`}).join('')}</div></div>
   <div class="sec"><h2>Drinks<span class="hv" id="hDr"></span></h2><div class="card"><div class="fgrid">${S.data.drinks.map(x=>`<label class="f">${esc(x.name)} <span class="small">(${money(x.sell)})</span><input type="number" inputmode="numeric" min="0" step="1" data-dk="${x.id}" id="dr-${x.id}" value="${nvv((d.drinks[x.id]||{}).q)}"></label>`).join('')}</div></div></div>
   <div class="sec"><h2>Daily costs<span class="hv" id="hCost"></span></h2><div class="card">${[['run','Shop running'],['adm','Staff and admin'],['stock','Stock paid in cash today']].map(([g,t])=>`<div class="small muted" style="margin:${g==='run'?0:10}px 0 4px">${t}</div><div class="fgrid">${EXP.filter(e=>e[2]===g).map(([k,l])=>`<label class="f">${l}<input type="number" inputmode="decimal" min="0" step="any" data-ek="${k}" id="ex-${k}" value="${nvv(d.exp[k])}"></label>`).join('')}</div>`).join('')}</div></div>
-  <details class="card sec" ${Object.keys(d.cash).length?'open':''}><summary>Cash, dues and transfers</summary><div class="fgrid" style="margin-top:10px">${Object.entries(CASHF).filter(([k])=>!['wdCash','wdBank'].includes(k)).map(([k,l])=>`<label class="f">${l}<input type="number" inputmode="decimal" min="0" step="any" data-ck="${k}" id="ca-${k}" value="${nvv(d.cash[k])}"></label>`).join('')}</div><div class="note" id="cashNote"></div></details>
+  <details class="card sec" ${Object.keys(d.cash).length?'open':''}><summary>Cash, dues and transfers</summary><div class="fgrid" style="margin-top:10px">${Object.entries(CASHF).filter(([k])=>!['wdCash','wdBank'].includes(k)).map(([k,l])=>`<label class="f">${l}<input type="number" inputmode="decimal" min="0" step="any" data-ck="${k}" id="ca-${k}" value="${k==='counted'?nv0s(d.cash[k]):nvv(d.cash[k])}"></label>`).join('')}</div><div class="note" id="cashNote"></div></details>
   <div class="sec"><label class="f">Remarks<textarea id="sNote" rows="2">${esc(d.note||'')}</textarea></label></div><div id="failBox"></div></form>
-  <div class="sticky-sum"><div class="in"><div class="m">Total sell<b id="sumS">৳0</b></div><div class="m">Costs<b id="sumE">৳0</b></div><div class="m">Expected cash<b id="sumC">৳0</b></div><span class="sp"></span><button class="btn pri" data-act="sdSendSale">Send report</button></div></div>`;
+  <div class="sticky-sum"><div class="in"><div class="m">Total sell<b id="sumS">৳0</b></div><div class="m">Costs<b id="sumE">৳0</b></div><div class="m">Expected cash<b id="sumC">৳0</b></div><span class="sp"></span><button class="btn pri" data-act="sdSendSale">${posIds.length?'Send day-end report':'Send report'}</button></div></div>`;
   const dupC=()=>{const n=st.items.filter(i=>i.type==='sale'&&(i.payload||{}).date===d.date&&(i.payload||{}).outlet===d.outlet&&i.status!=='rejected').length;const w=$('#dupWarn');w.hidden=!n;w.textContent=n?`You already sent a report for ${dlong(d.date)} at ${d.outlet}. Sending again adds a second one.`:''};
+  const updPosBar=()=>{const box=$('#posPrefillBar');if(!box||!st.sb)return;const op=getOpenPosOrders(S.data.pos||[],S.data.sales||[],d.date,d.outlet);const ot=op.reduce((a,o)=>a+calcPosOrder(o,S.data.products,S.data.drinks).total,0);const pi=Array.isArray(d.posIds)?d.posIds:[];box.innerHTML=pi.length?`<div class="draft-bar" style="background:var(--good-soft);border-color:var(--good)"><span><b>POS loaded (${pi.length} orders · ${money(d.posTotal||ot)}):</b> Add today's costs, cash counted &amp; transfers below, then send to Owner.</span><span class="sp"></span>${op.length?'<button type="button" class="btn sm" data-act="sdLoadPos">Reload POS</button>':''}<button type="button" class="btn sm" data-act="sdClearPos">Clear</button></div>`:(op.length?`<div class="draft-bar" style="background:var(--accent-soft);border-color:var(--accent)"><span><b>${op.length} open POS order(s) (${money(ot)})</b> found for ${esc(d.outlet)} on ${esc(d.date)}. Load them instead of retyping!</span><span class="sp"></span><button type="button" class="btn sm pri" data-act="sdLoadPos">Load today's POS</button></div>`:'')};
   const sum=()=>{const s=sdSale(),c=calcSale(s);
     $('#hStats').innerHTML=`<span>Total sell <b>${money(c.sales)}</b></span><span>CP sell <b>${money(c.cpSales)}</b></span><span>Drinks <b>${money(c.drSales)}</b></span><span>Total cost <b>${money(c.cashExp)}</b></span>`;
     $('#hCp').textContent='CP sell '+money(c.cpSales);$('#hDr').textContent='Drinks '+money(c.drSales);$('#hCost').textContent='Total cost '+money(c.cashExp);
     $('#sumS').textContent=money(c.sales);$('#sumE').textContent=money(c.cashExp);$('#sumC').textContent=money(c.expected);
     for(const p of S.data.products){const l=s.lines[p.id];const e=$('#lt-'+p.id);if(e)e.textContent=l?money(l.pk*l.spk+l.pc*l.spc+num(l.adj)):'';const r=$('#rm-'+p.id);if(r){if(l&&p.id in stock){const left=stock[p.id]-(l.pk*p.ppk+l.pc);r.textContent='· left after sale '+packs(left,p.ppk);r.className='rmn'+(left<0?' neg':'')}else{r.textContent='';r.className='rmn'}}}
-    const cn=$('#cashNote');if(cn)cn.innerHTML=s.cash.counted?`Expected ${money(c.expected)} · counted ${money(s.cash.counted)} · difference <b class="${Math.abs(c.diff)<1?'good':'bad'}">${money(c.diff)}</b>`:`Expected cash in hand: <b>${money(c.expected)}</b>. Enter the counted cash to see any difference.`};
+    const cn=$('#cashNote');if(cn)cn.innerHTML=c.diff!=null?`Expected ${money(c.expected)} · counted ${money(s.cash.counted)} · difference <b class="${Math.abs(c.diff)<1?'good':'bad'}">${money(c.diff)}</b>`:`Expected cash in hand: <b>${money(c.expected)}</b>. Enter the counted cash to see any difference.`};
   $('#sForm').oninput=e=>{const t=e.target;
     if(t.dataset.k){(d.lines[t.dataset.id]=d.lines[t.dataset.id]||{})[t.dataset.k]=t.value}
     else if(t.dataset.dk){(d.drinks[t.dataset.dk]=d.drinks[t.dataset.dk]||{}).q=t.value}
     else if(t.dataset.ek)d.exp[t.dataset.ek]=t.value;else if(t.dataset.ck)d.cash[t.dataset.ck]=t.value;
-    else if(t.id==='sOutlet'){d.outlet=t.value;lsSet('cpfs-outlet',t.value);dupC()}else if(t.id==='sDate'){d.date=t.value;dupC()}else if(t.id==='sNote')d.note=t.value;
+    else if(t.id==='sOutlet'){d.outlet=t.value;d.posIds=[];d.posTotal=0;lsSet('cpfs-outlet',t.value);dupC();updPosBar()}else if(t.id==='sDate'){d.date=t.value;d.posIds=[];d.posTotal=0;dupC();updPosBar()}else if(t.id==='sNote')d.note=t.value;
     sdSave('sale',d);sum()};
   v.onclick=async e=>{const b=e.target.closest('[data-act]');if(!b)return;
+    if(b.dataset.act==='sdLoadPos'){loadPosIntoStaffSales(d.date,d.outlet);return}
+    if(b.dataset.act==='sdClearPos'){st.sale={eid:d.eid,outlet:d.outlet,date:d.date,lines:{},drinks:{},exp:{},cash:{},note:'',posIds:[]};sdSave('sale',st.sale);render();return}
     if(b.dataset.act==='copyCode'){try{await navigator.clipboard.writeText($('#codeBox').value);toast('Copied')}catch(err){$('#codeBox').select();toast('Press Copy on your keyboard')}}
     if(b.dataset.act==='sdSendSale'){const s=sdSale();
       if(!d.date){toast('Choose the sales date');return}
       if(!Object.keys(s.lines).length&&!Object.keys(s.drinks).length){toast('Enter at least one item sold');return}
       b.disabled=true;
-      const payload={outlet:d.outlet,date:d.date,lines:Object.fromEntries(Object.entries(s.lines).map(([k,l])=>[k,{pk:l.pk,pc:l.pc,adj:l.adj}])),drinks:Object.fromEntries(Object.entries(s.drinks).map(([k,x])=>[k,x.q])),exp:s.exp,cash:s.cash,note:s.note};
+      const payload={outlet:d.outlet,date:d.date,lines:Object.fromEntries(Object.entries(s.lines).map(([k,l])=>[k,{pk:l.pk,pc:l.pc,adj:l.adj}])),drinks:Object.fromEntries(Object.entries(s.drinks).map(([k,x])=>[k,x.q])),exp:s.exp,cash:s.cash,note:s.note,posIds:Array.isArray(d.posIds)?d.posIds:[]};
       if(await sdSubmit('sale',d.eid,payload,b)){try{localStorage.removeItem(sdKey('sale'))}catch(x){}st.sale=null;toast(st.file?'Report ready. Send it on WhatsApp.':'Report sent to the owner');go('s_hist')}}};
   dupC();sum();
 }
@@ -2639,19 +2907,71 @@ function vsPurchase(v,head){
       if(await sdSubmit('purchase',d.eid,payload,b)){try{localStorage.removeItem(sdKey('pur'))}catch(x){}st.pur=null;toast(st.file?'Purchase ready. Send it on WhatsApp.':'Purchase sent to the owner');go('s_hist')}}};
   tot();
 }
+function sbStaffStockMap(outlet){
+  const out={};
+  const counts=(S.data.counts||[]).filter(c=>c&&(c.outlet==='all'||!outlet||c.outlet===outlet)).sort((a,b)=>String(a.date||'').localeCompare(String(b.date||'')));
+  const countDates={};
+  for(const c of counts){out[c.pid]=num(c.actual);countDates[c.pid]=c.date||''}
+  const openPos=(S.data.pos||[]).filter(o=>o&&o.status!=='void'&&!o.settledSaleId&&(!outlet||(o.outlet||OUTLETS[0])===outlet));
+  for(const o of openPos){
+    for(const[id,l]of Object.entries(o.lines||{})){
+      if(!(id in out)||((o.date||'')<=countDates[id]&&countDates[id]))continue;
+      const p=prod(id);if(p)out[id]-=num(l.pk)*safePpk(l.ppk||p.ppk)+num(l.pc);
+    }
+    for(const[id,d]of Object.entries(o.drinks||{})){
+      if(!(id in out)||((o.date||'')<=countDates[id]&&countDates[id]))continue;
+      out[id]-=num(d.q);
+    }
+  }
+  return out;
+}
 function vsStock(v,head){
-  const s=curStock();
-  v.innerHTML=head+`<h2>Stock remaining</h2><div class="card scroll"><table><thead><tr><th>Product</th><th>Remaining</th><th>Status</th></tr></thead><tbody>${S.data.products.map(p=>{const x=s[p.id];if(x==null)return `<tr><td>${esc(p.name)}</td><td>–</td><td></td></tr>`;const st=x<=0?'out':x<=(p.minPk||0)*p.ppk?'low':'ok';return `<tr><td>${esc(p.name)}</td><td><b>${packs(Math.max(x,0),p.ppk)}</b></td><td><span class="tag ${st}">${st==='out'?'Out':st==='low'?'Low':'OK'}</span></td></tr>`}).join('')}</tbody></table></div>
+  const s=S.st.sb&&!(S.st.stock&&S.st.stock.s)?sbStaffStockMap(defaultOutlet()):curStock();
+  const hasAny=Object.keys(s).length>0;
+  v.innerHTML=head+`<h2>Stock remaining${S.st.sb?` · ${esc(defaultOutlet())}`:''}</h2><div class="card scroll"><table><thead><tr><th>Product</th><th>Remaining</th><th>Status</th></tr></thead><tbody>${S.data.products.map(p=>{const x=s[p.id];if(x==null)return `<tr><td>${esc(p.name)}</td><td>–</td><td></td></tr>`;const st=x<=0?'out':x<=(p.minPk||0)*p.ppk?'low':'ok';return `<tr><td>${esc(p.name)}</td><td><b>${packs(Math.max(x,0),p.ppk)}</b></td><td><span class="tag ${st}">${st==='out'?'Out':st==='low'?'Low':'OK'}</span></td></tr>`}).join('')}</tbody></table></div>
   <h2 style="margin-top:14px">Drinks</h2><div class="card scroll"><table><thead><tr><th>Drink</th><th>Remaining</th><th>Status</th></tr></thead><tbody>${S.data.drinks.filter(x=>x.active!==false).map(p=>{const x=s[p.id];if(x==null)return `<tr><td>${esc(p.name)}</td><td>–</td><td></td></tr>`;return `<tr><td>${esc(p.name)}</td><td><b>${Math.max(Math.round(x*100)/100,0)}</b></td><td><span class="tag ${x<=0?'out':'ok'}">${x<=0?'Out':'OK'}</span></td></tr>`}).join('')}</tbody></table></div>
-  <div class="note">${S.st.stock?'Updated '+fmtAt(S.st.stock.at)+'. ':''}${S.st.file?'Ask the owner for a new file to refresh these numbers.':'The numbers refresh when the owner opens the app.'}</div>`;
+  <div class="note">${S.st.sb?(hasAny?'Calculated from the latest physical stock count minus open POS orders (syncs live). Buy prices &amp; profit are hidden.':'No physical stock count has been recorded for this outlet yet. Ask the owner to record a stock count in Stock tab to see live remaining quantities here.'):(S.st.stock?'Updated '+fmtAt(S.st.stock.at)+'. ':'')+(S.st.file?'Ask the owner for a new file to refresh these numbers.':'')}</div>`;
 }
 function vsHome(v,head){
-  const st=S.st,X=st.stats,stock=curStock(),ts=today();
+  const st=S.st,X=st.stats,stock=st.sb&&!(st.stock&&st.stock.s)?sbStaffStockMap(defaultOutlet()):curStock(),ts=today();
+  const mine=st.items.filter(i=>i.type==='sale'&&(i.payload||{}).date===ts&&i.status!=='rejected').length;
+  const low=S.data.products.filter(p=>p.id in stock&&stock[p.id]<=(p.minPk||0)*p.ppk).map(p=>`<span class="tag ${stock[p.id]<=0?'out':'low'}">${esc(p.name)} ${stock[p.id]<=0?'out':'low'}</span>`).join(' ');
+  if(st.sb){
+    const allowed=allowedOutletList();
+    const todayPos=(S.data.pos||[]).filter(o=>o&&o.date===ts&&o.status!=='void'&&allowed.includes(o.outlet||OUTLETS[0]));
+    const openPos=todayPos.filter(o=>!o.settledSaleId);
+    const posAmt=todayPos.reduce((a,o)=>a+calcPosOrder(o,S.data.products,S.data.drinks).total,0);
+    const posCash=todayPos.filter(o=>(o.payMethod||'cash')==='cash').reduce((a,o)=>a+calcPosOrder(o,S.data.products,S.data.drinks).total,0);
+    const canPos=canAccessSection(S.sbProfile,'pos');
+    const canSale=canAccessSection(S.sbProfile,'sales');
+    v.innerHTML=head+`<h2>Today · ${dlong(ts)}</h2>
+    <div class="grid kpis">
+      ${kpi('POS Sales Today',money(posAmt),`${todayPos.length} order(s) across allowed outlets`)}
+      ${kpi('Cash / Digital',money(posCash),`Digital/Due ${money(posAmt-posCash)}`)}
+      ${kpi('Open POS Orders',openPos.length,openPos.length?'Ready for Day-End Report':'All posted / none open')}
+      ${kpi('Reports Sent Today',mine,'In History & Owner inbox')}
+    </div>
+    <div class="card sec">
+      <h3>Quick actions</h3>
+      <div class="row" style="margin-top:8px">
+        ${canPos?'<button type="button" class="btn pri" data-act="shGoPos">Open POS Counter</button>':''}
+        ${canSale&&openPos.length?'<button type="button" class="btn" data-act="shDayEnd">Load POS → Day-End Report</button>':(canSale?'<button type="button" class="btn" data-act="shGoSales">Daily Sales Report</button>':'')}
+        ${canAccessSection(S.sbProfile,'purchase')?'<button type="button" class="btn" data-act="shGoPur">Purchase Entry</button>':''}
+      </div>
+    </div>
+    <div class="card sec"><h2>Stock to watch</h2>${low||'<div class="muted">Nothing low right now.</div>'}</div>`;
+    v.onclick=e=>{
+      const b=e.target.closest('[data-act]');if(!b)return;
+      if(b.dataset.act==='shGoPos')go('pos');
+      if(b.dataset.act==='shGoSales')go('s_sales');
+      if(b.dataset.act==='shGoPur')go('s_purchase');
+      if(b.dataset.act==='shDayEnd')loadPosIntoStaffSales(ts,defaultOutlet());
+    };
+    return;
+  }
   const dm=X?Object.fromEntries(X.daily):{};
   const yd=dm[dAgo(1)]||0;let l7=0,n30=0,t30=0;for(let i=1;i<=7;i++)l7+=dm[dAgo(i)]||0;for(const[,a]of(X?X.daily:[])){t30+=a;n30++}
   const bars=[...Array(14)].map((_,i)=>{const d=dAgo(13-i);return[d,dm[d]||0]}),mx=Math.max(1,...bars.map(b=>b[1]));
-  const mine=st.items.filter(i=>i.type==='sale'&&(i.payload||{}).date===ts&&i.status!=='rejected').length;
-  const low=S.data.products.filter(p=>p.id in stock&&stock[p.id]<=(p.minPk||0)*p.ppk).map(p=>`<span class="tag ${stock[p.id]<=0?'out':'low'}">${esc(p.name)} ${stock[p.id]<=0?'out':'low'}</span>`).join(' ');
   v.innerHTML=head+`<h2>Today</h2>
   <div class="grid two"><div class="card kpi"><div class="l">Yesterday's sales</div><div class="v">${X?money(yd):'–'}</div></div><div class="card kpi"><div class="l">Last 7 days</div><div class="v">${X?money(l7):'–'}</div><div class="s">${n30?'avg '+money(t30/n30)+'/day':''}</div></div></div>
   <div class="card sec"><h2>Daily sales, last 14 days</h2>${X?`<div style="display:flex;align-items:flex-end;gap:4px;height:96px">${bars.map(([d,a])=>`<div title="${dlong(d)} ${money(a)}" style="flex:1;min-width:0;height:${Math.max(2,Math.round(a/mx*92))}px;background:var(--accent);border-radius:3px 3px 0 0;opacity:${a?1:.25}"></div>`).join('')}</div><div class="small muted" style="display:flex;justify-content:space-between;margin-top:4px"><span>${dlong(bars[0][0])}</span><span>${dlong(bars[13][0])}</span></div>`:'<div class="empty">No data yet.</div>'}</div>

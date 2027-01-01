@@ -3,6 +3,7 @@ import {
   aggregatePosToSale,
   allowedOutletsFor,
   buildEffectiveSales,
+  buildPosDayEndPrefill,
   calcPosOrder,
   canAccessOutlet,
   canAccessSection,
@@ -96,6 +97,22 @@ describe('POS calculations & unified sales integration', () => {
     expect(conflicts.length).toBe(1);
     // Does not silently double-count when manual report exists
     expect(buildEffectiveSales(manual, openPos, products, drinks).length).toBe(1);
+  });
+
+  it('builds sanitized POS day-end prefill for staff without buy costs', () => {
+    const o1 = { id: 'o1', date: '2027-01-01', outlet: 'Beach Cafe 2', status: 'paid', payMethod: 'cash', lines: { p01: { pk: 0, pc: 2, ppk: 8, bpk: 560, spk: 880, spc: 110 } }, drinks: { d01: { q: 2, sell: 20, amt: 40, c: 17 } }, discount: 10 };
+    const o2 = { id: 'o2', date: '2027-01-01', outlet: 'Beach Cafe 2', status: 'paid', payMethod: 'bkash', lines: { p01: { pk: 1, pc: 0, ppk: 8, bpk: 560, spk: 880, spc: 110 } }, drinks: {}, discount: 0 };
+    const pf = buildPosDayEndPrefill([o1, o2], '2027-01-01', 'Beach Cafe 2', products, drinks, []);
+    expect(pf.count).toBe(2);
+    expect(pf.total).toBe(1130);
+    expect(pf.cashTotal).toBe(250);
+    expect(pf.digitalTotal).toBe(880);
+    expect(pf.posIds).toEqual(['o1', 'o2']);
+    expect(pf.lines.p01).toEqual({ pk: 1, pc: 2, adj: -10 });
+    expect(pf.drinks.d01).toEqual({ q: 2 });
+    expect(pf.cash.bkash).toBe(880);
+    // No buy cost leaked
+    expect(pf.lines.p01.bpk).toBeUndefined();
   });
 });
 

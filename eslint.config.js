@@ -72,7 +72,9 @@ export default [
         buildStaffFile: 'readonly',
         ownerUpdateText: 'readonly',
         importCodes: 'readonly',
-        newKey: 'readonly'
+        newKey: 'readonly',
+        draftToSale: 'readonly',
+        loadPosIntoStaffSales: 'readonly'
       }
     }
   },

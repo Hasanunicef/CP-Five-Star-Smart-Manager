@@ -3,6 +3,22 @@
 All notable changes to **CP Five Star Smart Manager** are documented in this file.
 This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [2.1.0] - 2027-01-01
+
+### Added
+- **Live Realtime Staff Access Sync** (`sbSubscribeStaff` + `visibilitychange` auto-refresh + manual **Refresh** button): changes to a staff member's permissions, outlets, approval/block status, role promotion/demotion, or deletion now reflect **immediately** on their phone without re-login.
+- **Permanent Delete User** in Super Admin Panel via hardened `public.admin_delete_user(uuid)` Supabase RPC (owner-only, prevents self-delete, cascades login/profile/unapproved submissions while preserving all business records in `shop_docs`).
+- **POS → Day-End Report for Staff**: new `buildPosDayEndPrefill()` helper and **Send Day-End →** / **Load today's POS** flow lets staff pull open POS orders & payment splits into the Daily Sales form, add daily costs, cash counted & transfers, and submit to Owner inbox. Approving the submission automatically marks matched POS orders as `Posted` (zero double-counting).
+- Rich submission previews in Super Admin inbox (sales total, daily costs, cash diff, `POS ×N` badge, and open-POS conflict warning).
+- Live staff **Home** summary (today's POS orders, open POS count, reports sent today) and shelf-count-based **Stock** display in Supabase mode without exposing buy prices or profit.
+
+### Fixed
+- Separated `STAFF_SECTIONS` from `OWNER_ONLY_SECTIONS` in Super Admin Panel so owners are no longer shown misleading editable checkboxes for owner-only tabs (`Outlook`, `Records`, `Setup`, `Admin`).
+- Fixed `lockedOutlet()` and `outletSel()` for multi-outlet staff so staff assigned to 2+ outlets can switch cleanly between their allowed outlets in `Sales` and `Buy`.
+- Preserved `cash.counted === 0` in staff `vsSales` cash-difference preview.
+- Skipped `logAudit()` on Supabase staff writes (`pos`/`counts`) to eliminate console 403 warnings (audit remains owner-only via RLS).
+- Improved `390px` mobile bottom-nav tab spacing and overflow handling (`Outlook` / `Records`).
+
 ## [2.0.1] - 2027-01-01
 
 ### Changed
