@@ -3,6 +3,19 @@
 All notable changes to **CP Five Star Smart Manager** are documented in this file.
 This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [2.0.0] - 2027-01-01
+
+### Added
+- **Super Admin Panel (`Admin` tab)** with granular per-staff **Section Access** (`Home`, `POS`, `Sales`, `Buy`, `Stock`, `Outlook`, `Records`, `Setup`, `Admin`), **Multi-Outlet Access**, role promotion/demotion, approve/block controls, Active Outlets manager, and System & Sync queue inspector.
+- **Mobile-first POS System (`POS` tab)** with responsive tap-to-add CP Food & Drinks grid, live stock pills, `+1 Pack` shortcut, sticky desktop cart / mobile slide-up checkout sheet, discount & customer fields, Cash/bKash/BRAC QR/Card/Foodpanda/Foodi/Due payment methods, exact/quick cash change calculator, printable/WhatsApp thermal receipt modal, and Today's Orders (with void).
+- **Unified POS ↔ Daily Sales Integration** with zero double-counting: open POS orders reflect live in Home, Stock, and Outlook, and 1-click **Close POS → Daily Sales** converts them cleanly (with Replace / Merge conflict dialog if a manual report already exists).
+- **Offline-first Sync Queue**: POS orders, sales, purchases, and stock counts save locally when offline and auto-sync to Supabase Cloud when connectivity returns (with live header status pill and manual **Sync now** button).
+- Hardened Supabase schema (`supabase/schema.sql` v2.0) adding `profiles.permissions`, `profiles.outlets`, `'pos'` collection support, and Postgres RLS helpers `private.has_perm()` / `private.can_access_outlet()`.
+- Pure POS/permissions/queue module (`src/lib/pos.js`) with Vitest unit tests (`tests/pos.test.js`).
+
+### Changed
+- Bumped service worker cache to `cpfs-v3` and updated single-file build pipeline (`scripts/build.mjs`).
+
 ## [1.3.0] - 2026-12-27
 
 ### Added

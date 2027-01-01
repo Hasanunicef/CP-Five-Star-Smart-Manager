@@ -133,7 +133,81 @@ td.rem{background:var(--accent-soft)}
 .rmn{font-weight:600}.rmn.neg{color:var(--bad)}
 .credit{margin-top:28px;padding:14px 0;border-top:1px solid var(--line);text-align:center;font-size:12px;color:var(--muted);display:flex;flex-direction:column;gap:2px}
 @media (max-width:480px){nav.tabs button{font-size:11px;padding:8px 0}}
-@media (prefers-reduced-motion:no-preference){.card{transition:border-color .15s}}
+@media (prefers-reduced-motion:no-preference){.card{transition:border-color .15s,transform .1s}}
+
+/* ---- Super Admin, POS & Offline Queue ---- */
+.dot.bad{background:var(--bad)}
+.pill-btn{cursor:pointer;border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:3px 10px;font-size:12px;display:inline-flex;align-items:center;gap:6px;color:var(--muted)}
+.pill-btn:hover{background:var(--surface2);color:var(--fg)}
+.perm-grid{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.perm-chip{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--line);background:var(--bg);border-radius:8px;padding:5px 10px;font-size:12px;cursor:pointer;user-select:none}
+.perm-chip input{width:auto;min-height:0;margin:0;accent-color:var(--accent)}
+.perm-chip:has(input:checked){background:var(--accent-soft);border-color:var(--accent);color:var(--fg);font-weight:500}
+.subtabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+
+.pos-layout{display:grid;gap:12px;align-items:start}
+@media (min-width:900px){
+  .pos-layout{grid-template-columns:1fr 360px}
+  .pos-cart-panel{position:sticky;top:calc(env(safe-area-inset-top,0px) + 116px)}
+}
+@media (max-width:899px){
+  .pos-cart-panel{display:none}
+  .pos-cart-panel.open{display:block;position:fixed;inset:auto 0 0 0;z-index:45;max-height:88vh;overflow-y:auto;border-radius:18px 18px 0 0;box-shadow:0 -12px 32px rgba(0,0,0,.35);padding-bottom:calc(18px + env(safe-area-inset-bottom,0px))}
+}
+.pos-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(145px,1fr));gap:10px}
+@media (max-width:420px){.pos-grid{grid-template-columns:repeat(2,1fr);gap:8px}}
+.pcard{position:relative;display:flex;flex-direction:column;justify-content:space-between;gap:6px;background:var(--surface);border:1.5px solid var(--line);border-radius:12px;padding:11px;text-align:left;cursor:pointer;min-height:108px}
+.pcard:hover{border-color:var(--accent)}
+.pcard:active{transform:scale(.98)}
+.pcard.incart{border-color:var(--accent);background:var(--accent-soft)}
+.pcard.oos{opacity:.6}
+.pcard .pname{font-family:var(--font-head);font-weight:600;font-size:14px;line-height:1.25}
+.pcard .pprice{font-weight:700;color:var(--accent);font-size:14px}
+.pcard .pmeta{display:flex;justify-content:space-between;align-items:center;gap:4px;font-size:11px;color:var(--muted)}
+.pcard .qbadge{position:absolute;top:7px;right:7px;background:var(--accent);color:var(--accent-fg);font-size:11px;font-weight:700;border-radius:999px;min-width:22px;height:22px;display:inline-flex;align-items:center;justify-content:center;padding:0 6px}
+.pcard .pkbtn{margin-top:4px;border:1px solid var(--line);background:var(--surface);border-radius:7px;padding:4px 8px;font-size:11px;cursor:pointer;font-weight:500;align-self:flex-start}
+.pcard .pkbtn:hover{border-color:var(--accent);color:var(--accent)}
+
+.pos-cart-bar{position:fixed;left:12px;right:12px;bottom:calc(64px + env(safe-area-inset-bottom,0px));z-index:26;background:var(--accent);color:var(--accent-fg);border:0;border-radius:14px;padding:12px 16px;display:flex;align-items:center;gap:10px;font-weight:600;box-shadow:0 8px 20px rgba(0,0,0,.22);cursor:pointer}
+@media (min-width:900px){.pos-cart-bar{display:none}}
+.cart-backdrop{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:44}
+@media (min-width:900px){.cart-backdrop{display:none!important}}
+
+.citem{display:grid;grid-template-columns:1fr auto;gap:6px;padding:8px 0;border-bottom:1px solid var(--line);align-items:center}
+.citem:last-child{border-bottom:0}
+.qtyctl{display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--bg)}
+.qtyctl button{border:0;background:none;width:30px;height:30px;cursor:pointer;font-size:16px;font-weight:700}
+.qtyctl button:hover{background:var(--surface2)}
+.qtyctl span{min-width:26px;text-align:center;font-weight:600;font-size:13px}
+.pay-chips{display:flex;flex-wrap:wrap;gap:6px}
+.pay-chips .chip{padding:6px 11px;font-size:12px}
+.quick-cash{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px}
+.quick-cash button{border:1px solid var(--line);background:var(--bg);border-radius:7px;padding:4px 9px;font-size:12px;cursor:pointer}
+.quick-cash button:hover{border-color:var(--accent)}
+.change-box{margin-top:6px;border-radius:8px;padding:7px 10px;background:var(--good-soft);color:var(--good);display:flex;justify-content:space-between;font-weight:600;font-size:13px}
+.change-box.short{background:var(--warn-soft);color:var(--warn)}
+
+.modal-wrap{position:fixed;inset:0;z-index:60;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;padding:16px}
+.modal-card{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:16px;width:100%;max-width:420px;max-height:92vh;overflow-y:auto;box-shadow:0 20px 50px rgba(0,0,0,.35)}
+.receipt{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:12px;background:#fff;color:#111;border:1px dashed #999;border-radius:8px;padding:14px;line-height:1.5}
+.receipt h3{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;text-align:center;font-size:15px;margin:0}
+.receipt .rc{text-align:center;color:#444}
+.receipt hr{border:0;border-top:1px dashed #aaa;margin:8px 0}
+.receipt .rl{display:flex;justify-content:space-between;gap:8px}
+.receipt .rt{font-weight:700;font-size:14px}
+
+.pos-catbar{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:10px}
+.pos-order{padding:10px 0;border-bottom:1px solid var(--line)}
+.pos-order:last-child{border-bottom:0}
+.pos-order.void{opacity:.55;text-decoration:line-through}
+
+@media print{
+  body>*:not(#receiptModal){display:none!important}
+  #receiptModal{position:static;background:none;padding:0}
+  #receiptModal .modal-card{box-shadow:none;border:0;max-width:none;padding:0}
+  #receiptModal .no-print{display:none!important}
+  body{padding:0;background:#fff}
+}
 </style>
 
 <div class="wrap">
@@ -202,9 +276,35 @@ const CHANNELS = [
   { k: 'otherTr', name: 'Other transfer', kind: 'transfer', amt: 'otherTr' }
 ];
 
+const PAY_METHODS = [
+  { k: 'cash', name: 'Cash', cashKey: null },
+  { k: 'bkash', name: 'bKash', cashKey: 'bkash' },
+  { k: 'brac', name: 'BRAC QR', cashKey: 'brac' },
+  { k: 'pos', name: 'Card / POS', cashKey: 'pos' },
+  { k: 'fp', name: 'Foodpanda', cashKey: 'fpDue' },
+  { k: 'foodi', name: 'Foodi', cashKey: 'foodiDue' },
+  { k: 'due', name: 'Due', cashKey: 'due' }
+];
+
+const SECTIONS = [
+  ['dash', 'Home'],
+  ['pos', 'POS'],
+  ['sales', 'Sales'],
+  ['purchase', 'Buy'],
+  ['stock', 'Stock'],
+  ['outlook', 'Outlook'],
+  ['records', 'Records'],
+  ['setup', 'Setup'],
+  ['staff', 'Admin']
+];
+
+const ALL_PERMS = SECTIONS.map(s => s[0]);
+
+const DEFAULT_STAFF_PERMS = ['pos', 'sales', 'purchase', 'stock'];
+
 const DEFSUP = { s01: 175, s02: 340, s03: 330, s04: 100, s05: 500, s06: 700, s07: 100, s08: 35, s09: 100, s10: 0 };
 
-const COLS = ['products', 'drinks', 'supplies', 'sales', 'purchases', 'counts', 'settings', 'audit'];
+const COLS = ['products', 'drinks', 'supplies', 'sales', 'purchases', 'counts', 'pos', 'settings', 'audit'];
 
 const OUTLETS = Array.from({ length: 10 }, (_, i) => 'Beach Cafe ' + (i + 1));
 
@@ -606,6 +706,276 @@ function projectMonth(B, items, year, m0, outCfg) {
     label: new Date(year, m0, 1).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })
   };
 }
+function normalizePermissions(role, perms) {
+  if (role === 'owner') return [...ALL_PERMS];
+  if (!Array.isArray(perms)) return [...DEFAULT_STAFF_PERMS];
+  return perms.filter(p => ALL_PERMS.includes(p));
+}
+
+function normalizeOutlets(profile) {
+  if (!profile) return ['any'];
+  if (profile.role === 'owner') return ['any'];
+  if (Array.isArray(profile.outlets) && profile.outlets.length) {
+    const clean = profile.outlets.map(x => String(x || '').trim()).filter(Boolean);
+    if (clean.includes('any')) return ['any'];
+    if (clean.length) return clean;
+  }
+  const single = String(profile.outlet || 'any').trim();
+  return single ? [single] : ['any'];
+}
+
+function canAccessSection(profile, section) {
+  if (!profile) return false;
+  if (profile.role === 'owner' && profile.active !== false) return true;
+  if (!profile.active) return false;
+  return normalizePermissions(profile.role, profile.permissions).includes(section);
+}
+
+function allowedOutletsFor(profile, allOutlets) {
+  const list = Array.isArray(allOutlets) && allOutlets.length ? allOutlets : OUTLETS;
+  if (!profile || profile.role === 'owner') return list;
+  const assigned = normalizeOutlets(profile);
+  if (assigned.includes('any')) return list;
+  const filtered = list.filter(o => assigned.includes(o));
+  return filtered.length ? filtered : assigned;
+}
+
+function canAccessOutlet(profile, outlet) {
+  if (!profile || profile.role === 'owner') return true;
+  const assigned = normalizeOutlets(profile);
+  if (assigned.includes('any')) return true;
+  return assigned.includes(outlet);
+}
+
+function nextOrderNo(orders, date) {
+  let max = 0;
+  for (const o of orders || []) {
+    if (o.date !== date) continue;
+    const n = parseInt(String(o.num || '').replace(/\D/g, ''), 10);
+    if (isFinite(n) && n > max) max = n;
+  }
+  return '#' + String(max + 1).padStart(3, '0');
+}
+
+function calcPosOrder(order, products, drinks) {
+  const prodById = id => (products || []).find(p => p.id === id);
+  const drkById = id => (drinks || []).find(d => d.id === id);
+  let cpSales = 0, cpCost = 0, cpPcs = 0;
+  for (const [id, l] of Object.entries((order && order.lines) || {})) {
+    const p = prodById(id) || {};
+    const ppk = safePpk(l.ppk != null ? l.ppk : p.ppk);
+    const pk = num(l.pk);
+    const pc = num(l.pc);
+    const spk = l.spk != null ? num(l.spk) : num(p.spk);
+    const spc = l.spc != null ? num(l.spc) : num(p.spc);
+    const bpk = l.bpk != null ? num(l.bpk) : num(p.bpk);
+    const pcs = pk * ppk + pc;
+    cpPcs += pcs;
+    cpSales += pk * spk + pc * spc;
+    cpCost += pcs * bpk / ppk;
+  }
+  let drSales = 0, drCost = 0, drQty = 0;
+  for (const [id, d] of Object.entries((order && order.drinks) || {})) {
+    const m = drkById(id) || {};
+    const q = num(d.q);
+    const sell = d.sell != null ? num(d.sell) : num(m.sell);
+    const amt = d.amt != null ? num(d.amt) : q * sell;
+    const cost = d.c != null ? num(d.c) : num(m.cost);
+    drQty += q;
+    drSales += amt;
+    drCost += q * cost;
+  }
+  const subtotal = cpSales + drSales;
+  const discount = Math.max(0, num(order && order.discount));
+  const total = Math.max(0, subtotal - discount);
+  const gross = total - cpCost - drCost;
+  const payMethod = (order && order.payMethod) || 'cash';
+  const paid = order && order.paid != null && order.paid !== '' ? num(order.paid) : total;
+  const change = payMethod === 'cash' ? Math.max(0, paid - total) : 0;
+  const itemCount = Object.values((order && order.lines) || {}).reduce((a, l) => a + num(l.pk) + num(l.pc), 0)
+    + Object.values((order && order.drinks) || {}).reduce((a, d) => a + num(d.q), 0);
+  return { cpSales, cpCost, cpPcs, drSales, drCost, drQty, subtotal, discount, total, gross, paid, change, itemCount, payMethod };
+}
+
+function getOpenPosOrders(posOrders, sales, date, outlet) {
+  const settledIds = new Set();
+  for (const s of sales || []) {
+    for (const pid of s.posIds || []) settledIds.add(pid);
+  }
+  return (posOrders || []).filter(o => {
+    if (!o || o.status === 'void') return false;
+    if (o.settledSaleId || settledIds.has(o.id)) return false;
+    if (date && o.date !== date) return false;
+    if (outlet && outlet !== 'all' && (o.outlet || OUTLETS[0]) !== outlet) return false;
+    return true;
+  });
+}
+
+function aggregatePosToSale(orders, opts) {
+  const o = opts || {};
+  const products = o.products || [];
+  const drinks = o.drinks || [];
+  const prodById = id => products.find(p => p.id === id);
+  const drkById = id => drinks.find(d => d.id === id);
+  const base = o.existingSale || null;
+  const merge = !!o.merge && !!base;
+
+  const lines = {};
+  const drMap = {};
+  const exp = merge ? { ...(base.exp || {}) } : {};
+  const cash = merge ? { ...(base.cash || {}) } : {};
+  let totalDiscount = 0;
+  const posIds = merge ? [...(base.posIds || [])] : [];
+
+  if (merge) {
+    for (const [id, l] of Object.entries(base.lines || {})) lines[id] = { ...l };
+    for (const [id, d] of Object.entries(base.drinks || {})) drMap[id] = { ...d };
+  }
+
+  for (const ord of orders || []) {
+    if (!ord || ord.status === 'void') continue;
+    posIds.push(ord.id);
+    const calc = calcPosOrder(ord, products, drinks);
+    totalDiscount += calc.discount;
+
+    for (const [id, l] of Object.entries(ord.lines || {})) {
+      const p = prodById(id) || {};
+      const ppk = safePpk(l.ppk != null ? l.ppk : p.ppk);
+      const bpk = l.bpk != null ? num(l.bpk) : num(p.bpk);
+      const spk = l.spk != null ? num(l.spk) : num(p.spk);
+      const spc = l.spc != null ? num(l.spc) : num(p.spc);
+      const cur = lines[id] = lines[id] || { pk: 0, pc: 0, adj: 0, ppk, bpk, spk, spc };
+      cur.pk += num(l.pk);
+      cur.pc += num(l.pc);
+    }
+
+    for (const [id, d] of Object.entries(ord.drinks || {})) {
+      const m = drkById(id) || {};
+      const q = num(d.q);
+      if (!q) continue;
+      const sell = d.sell != null ? num(d.sell) : num(m.sell);
+      const amt = d.amt != null ? num(d.amt) : q * sell;
+      const c = d.c != null ? num(d.c) : num(m.cost);
+      const cur = drMap[id] = drMap[id] || { q: 0, amt: 0, c };
+      cur.q += q;
+      cur.amt += amt;
+    }
+
+    const pm = PAY_METHODS.find(x => x.k === (ord.payMethod || 'cash'));
+    if (pm && pm.cashKey && calc.total > 0) {
+      cash[pm.cashKey] = num(cash[pm.cashKey]) + calc.total;
+    }
+  }
+
+  // Apply POS discounts once: deduct from first CP line adj (keeps sales & profit exact),
+  // or if no CP lines exist, record as discount under waste expense.
+  if (totalDiscount > 0) {
+    const firstCp = Object.keys(lines)[0];
+    if (firstCp) {
+      lines[firstCp].adj = num(lines[firstCp].adj) - totalDiscount;
+    } else {
+      exp.waste = num(exp.waste) + totalDiscount;
+    }
+  }
+
+  // Preserve base expenses/prevCash/counted when replacing an existing report
+  if (!merge && base) {
+    if (base.exp) Object.assign(exp, base.exp);
+    if (base.cash) {
+      if (base.cash.prevCash != null) cash.prevCash = base.cash.prevCash;
+      if (base.cash.wdCash != null) cash.wdCash = base.cash.wdCash;
+      if (base.cash.wdBank != null) cash.wdBank = base.cash.wdBank;
+      if (base.cash.counted != null) cash.counted = base.cash.counted;
+      for (const k of ['prevDue', 'prevRemain', 'fpCol', 'foodiCol', 'otherTr']) {
+        if (base.cash[k] != null) cash[k] = base.cash[k];
+      }
+    }
+  }
+
+  const uniquePosIds = [...new Set(posIds)];
+  const noteParts = [];
+  if (base && base.note) noteParts.push(base.note);
+  noteParts.push(`POS closed (${(orders || []).filter(x => x && x.status !== 'void').length} orders)`);
+
+  return {
+    id: o.id || (base && base.id) || ('s_pos_' + String(o.date || '') + '_' + String(o.outlet || OUTLETS[0]).replace(/\W+/g, '')),
+    outlet: o.outlet || (base && base.outlet) || OUTLETS[0],
+    date: o.date || (base && base.date) || '',
+    staff: o.staff || (base && base.staff) || 'POS',
+    lines,
+    drinks: drMap,
+    exp,
+    cash,
+    note: noteParts.filter(Boolean).join(' · '),
+    src: merge && base.src !== 'pos' ? 'mixed' : 'pos',
+    posIds: uniquePosIds,
+    posCount: uniquePosIds.length
+  };
+}
+
+/**
+ * Returns unified sales list that includes open (unsettled) POS orders as virtual
+ * sales records ONLY for (date, outlet) pairs without an existing manual report,
+ * guaranteeing zero double-counting across Dash, Stock, and Outlook.
+ */
+function buildEffectiveSales(sales, posOrders, products, drinks) {
+  const real = Array.isArray(sales) ? sales : [];
+  const open = getOpenPosOrders(posOrders, real);
+  if (!open.length) return real;
+
+  const existingKeys = new Set(real.map(s => `${s.date}|${s.outlet || OUTLETS[0]}`));
+  const groups = {};
+  for (const ord of open) {
+    const k = `${ord.date}|${ord.outlet || OUTLETS[0]}`;
+    if (existingKeys.has(k)) continue;
+    (groups[k] = groups[k] || { date: ord.date, outlet: ord.outlet || OUTLETS[0], orders: [] }).orders.push(ord);
+  }
+
+  const virtual = Object.values(groups).map(g => ({
+    ...aggregatePosToSale(g.orders, { date: g.date, outlet: g.outlet, products, drinks, staff: 'POS (open)' }),
+    virtualPos: true
+  }));
+  return [...real, ...virtual];
+}
+
+function findPosConflicts(sales, posOrders) {
+  const open = getOpenPosOrders(posOrders, sales);
+  if (!open.length) return [];
+  const manualKeys = new Set((sales || []).map(s => `${s.date}|${s.outlet || OUTLETS[0]}`));
+  const seen = {};
+  for (const ord of open) {
+    const k = `${ord.date}|${ord.outlet || OUTLETS[0]}`;
+    if (!manualKeys.has(k)) continue;
+    (seen[k] = seen[k] || { date: ord.date, outlet: ord.outlet || OUTLETS[0], orders: [] }).orders.push(ord);
+  }
+  return Object.values(seen);
+}
+
+/**
+ * Offline sync queue deduplication: keeps latest mutation per (col, id).
+ */
+function enqueueSyncOp(queue, op) {
+  const list = Array.isArray(queue) ? [...queue] : [];
+  const key = `${op.col}|${op.id}`;
+  const idx = list.findIndex(x => `${x.col}|${x.id}` === key);
+  const entry = {
+    col: op.col,
+    id: op.id,
+    op: op.op,
+    obj: op.op === 'upsert' ? JSON.parse(JSON.stringify(op.obj)) : null,
+    at: op.at || Date.now()
+  };
+  if (idx >= 0) {
+    if (list[idx].op === 'upsert' && entry.op === 'delete') {
+      list[idx] = entry;
+    } else {
+      list[idx] = entry;
+    }
+  } else {
+    list.push(entry);
+  }
+  return list;
+}
 // Public client configuration for the live Supabase project.
 // Publishable keys (`sb_publishable_...`) are designed to be shipped in browser apps;
 // all database access is strictly enforced by Postgres Row Level Security (RLS).
@@ -663,7 +1033,797 @@ function buildMigrationRows(localData, cols, userId) {
   }
   return rows;
 }
-let TABS=[['dash','Home'],['sales','Sales'],['purchase','Buy'],['stock','Stock'],['outlook','Outlook'],['records','Records'],['setup','Setup'],['staff','Staff']];
+function getPosDraft() {
+  if (!S.pos) {
+    let saved = null;
+    try { saved = JSON.parse(lsGet('cpfs-pos-cart', 'null')); } catch (e) {}
+    const defOut = defaultOutlet();
+    S.pos = saved && typeof saved === 'object'
+      ? { sub: 'sell', cat: 'all', q: '', outlet: defOut, date: today(), lines: {}, drinks: {}, discount: '', payMethod: 'cash', paid: '', customer: '', note: '', cartOpen: false, ...saved }
+      : { sub: 'sell', cat: 'all', q: '', outlet: defOut, date: today(), lines: {}, drinks: {}, discount: '', payMethod: 'cash', paid: '', customer: '', note: '', cartOpen: false };
+    if (!allowedOutletList().includes(S.pos.outlet)) S.pos.outlet = defOut;
+  }
+  return S.pos;
+}
+
+function savePosDraft() {
+  if (!S.pos) return;
+  const { cartOpen: _c, ...rest } = S.pos;
+  lsSet('cpfs-pos-cart', JSON.stringify(rest));
+}
+
+function clearPosCart() {
+  const d = getPosDraft();
+  d.lines = {};
+  d.drinks = {};
+  d.discount = '';
+  d.paid = '';
+  d.customer = '';
+  d.note = '';
+  d.payMethod = 'cash';
+  d.cartOpen = false;
+  savePosDraft();
+}
+
+function liveStockForPos(outlet) {
+  if (S.role === 'staff' && !S.data.sales.length && S.st && S.st.stock && S.st.stock.s) {
+    const base = { ...(S.st.stock.s || {}) };
+    for (const o of (S.data.pos || []).filter(x => x && x.status !== 'void' && !x.settledSaleId && (x.outlet || OUTLETS[0]) === outlet)) {
+      for (const [id, l] of Object.entries(o.lines || {})) {
+        const p = prod(id);
+        if (p && id in base) base[id] -= num(l.pk) * safePpk(l.ppk || p.ppk) + num(l.pc);
+      }
+      for (const [id, d] of Object.entries(o.drinks || {})) {
+        if (id in base) base[id] -= num(d.q);
+      }
+    }
+    return { cp: base, dr: base, hasBase: true };
+  }
+  const cpMap = {};
+  const drMap = {};
+  for (const o of Object.values(stockOf(null, null, outlet))) cpMap[o.p.id] = o.stock;
+  for (const o of Object.values(stockOfDrinks(null, null, outlet))) drMap[o.d.id] = o.stock;
+  return { cp: cpMap, dr: drMap, hasBase: true };
+}
+
+function receiptText(order) {
+  const c = calcPosOrder(order, S.data.products, S.data.drinks);
+  const pm = (PAY_METHODS.find(x => x.k === order.payMethod) || { name: order.payMethod }).name;
+  const lines = [
+    'CP Five Star · Beach Cafe',
+    `${order.outlet || OUTLETS[0]} · Order ${order.num}`,
+    `Date: ${order.date} ${new Date(order.at || Date.now()).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`,
+    `Cashier: ${order.staff || 'POS'}`,
+    ...(order.customer ? [`Customer: ${order.customer}`] : []),
+    '------------------------'
+  ];
+  for (const [id, l] of Object.entries(order.lines || {})) {
+    const p = prod(id);
+    const nm = p ? p.name : id;
+    if (num(l.pk)) lines.push(`${nm} (${num(l.pk)} pk)  ${money(num(l.pk) * num(l.spk))}`);
+    if (num(l.pc)) lines.push(`${nm} (${num(l.pc)} pc)  ${money(num(l.pc) * num(l.spc))}`);
+  }
+  for (const [id, d] of Object.entries(order.drinks || {})) {
+    const m = drk(id);
+    lines.push(`${m ? m.name : id} x${num(d.q)}  ${money(num(d.amt))}`);
+  }
+  lines.push('------------------------');
+  if (c.discount > 0) lines.push(`Subtotal: ${money(c.subtotal)}`, `Discount: -${money(c.discount)}`);
+  lines.push(`TOTAL: ${money(c.total)}`, `Payment: ${pm}`);
+  if (order.payMethod === 'cash') lines.push(`Paid: ${money(c.paid)} | Change: ${money(c.change)}`);
+  lines.push('Thank you! Visit again.');
+  return lines.join('\n');
+}
+
+function showReceiptModal(order) {
+  let el = $('#receiptModal');
+  if (el) el.remove();
+  const c = calcPosOrder(order, S.data.products, S.data.drinks);
+  const pm = (PAY_METHODS.find(x => x.k === order.payMethod) || { name: order.payMethod }).name;
+  const rows = [];
+  for (const [id, l] of Object.entries(order.lines || {})) {
+    const p = prod(id);
+    const nm = p ? p.name : id;
+    if (num(l.pk)) rows.push(`<div class="rl"><span>${esc(nm)} (${num(l.pk)} pk)</span><span>${money(num(l.pk) * num(l.spk))}</span></div>`);
+    if (num(l.pc)) rows.push(`<div class="rl"><span>${esc(nm)} (${num(l.pc)} pc)</span><span>${money(num(l.pc) * num(l.spc))}</span></div>`);
+  }
+  for (const [id, d] of Object.entries(order.drinks || {})) {
+    const m = drk(id);
+    rows.push(`<div class="rl"><span>${esc(m ? m.name : id)} ×${num(d.q)}</span><span>${money(num(d.amt))}</span></div>`);
+  }
+  el = document.createElement('div');
+  el.id = 'receiptModal';
+  el.className = 'modal-wrap';
+  el.innerHTML = `<div class="modal-card">
+    <div class="receipt">
+      <h3>CP Five Star</h3>
+      <div class="rc">Beach Café Franchise · Kolatoli</div>
+      <div class="rc">${esc(order.outlet || OUTLETS[0])}</div>
+      <hr>
+      <div class="rl"><span>Order: <b>${esc(order.num)}</b></span><span>${esc(order.date)}</span></div>
+      <div class="rl"><span>Cashier: ${esc(order.staff || 'POS')}</span><span>${new Date(order.at || Date.now()).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}</span></div>
+      ${order.customer ? `<div>Customer: ${esc(order.customer)}</div>` : ''}
+      <hr>
+      ${rows.join('')}
+      <hr>
+      ${c.discount > 0 ? `<div class="rl"><span>Subtotal</span><span>${money(c.subtotal)}</span></div><div class="rl"><span>Discount</span><span>−${money(c.discount)}</span></div>` : ''}
+      <div class="rl rt"><span>TOTAL</span><span>${money(c.total)}</span></div>
+      <div class="rl"><span>Paid (${esc(pm)})</span><span>${money(c.paid)}</span></div>
+      ${order.payMethod === 'cash' ? `<div class="rl"><span>Change</span><span>${money(c.change)}</span></div>` : ''}
+      ${order.note ? `<hr><div>Note: ${esc(order.note)}</div>` : ''}
+      <hr>
+      <div class="rc">Thank you for your visit!</div>
+      ${order.status === 'void' ? '<div class="rc" style="color:#c23b3b;font-weight:700;margin-top:4px">*** VOIDED ***</div>' : ''}
+    </div>
+    <div class="row no-print" style="margin-top:12px">
+      <button type="button" class="btn sm" data-rm="print">Print</button>
+      <button type="button" class="btn sm" data-rm="copy">Copy</button>
+      <a class="btn sm" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(receiptText(order))}">WhatsApp</a>
+      <span class="sp"></span>
+      <button type="button" class="btn sm pri" data-rm="close">Done</button>
+    </div>
+  </div>`;
+  document.body.appendChild(el);
+  el.addEventListener('click', async e => {
+    if (e.target === el) { el.remove(); return; }
+    const b = e.target.closest('[data-rm]');
+    if (!b) return;
+    if (b.dataset.rm === 'close') el.remove();
+    if (b.dataset.rm === 'print') window.print();
+    if (b.dataset.rm === 'copy') {
+      try { await navigator.clipboard.writeText(receiptText(order)); toast('Receipt copied'); }
+      catch (err) { toast('Copy failed'); }
+    }
+  });
+}
+
+function showPosConflictModal(date, outlet, openOrders, existingSale, onDone) {
+  let el = $('#receiptModal');
+  if (el) el.remove();
+  const posSum = openOrders.reduce((a, o) => a + calcPosOrder(o, S.data.products, S.data.drinks).total, 0);
+  const manSum = calcSale(existingSale).sales;
+  el = document.createElement('div');
+  el.id = 'receiptModal';
+  el.className = 'modal-wrap';
+  el.innerHTML = `<div class="modal-card">
+    <h2 style="margin-bottom:6px">Sales report already exists</h2>
+    <p class="small muted" style="margin:0 0 12px">${esc(outlet)} on <b>${esc(date)}</b> already has a Daily Sales Report (${money(manSum)}), plus <b>${openOrders.length} open POS orders</b> (${money(posSum)}). Choose how to combine them without double-counting:</p>
+    <div class="grid" style="gap:8px">
+      <button type="button" class="btn pri" data-cf="replace">Replace report items with POS totals (keep expenses &amp; cash count)</button>
+      <button type="button" class="btn" data-cf="merge">Merge POS orders on top of the existing report</button>
+      <button type="button" class="btn" data-cf="cancel">Cancel</button>
+    </div>
+  </div>`;
+  document.body.appendChild(el);
+  el.addEventListener('click', async e => {
+    if (e.target === el) { el.remove(); return; }
+    const b = e.target.closest('[data-cf]');
+    if (!b) return;
+    const act = b.dataset.cf;
+    el.remove();
+    if (act === 'cancel') return;
+    await onDone(act === 'merge');
+  });
+}
+
+async function closePosForDay(date, outlet, forceMode) {
+  const open = getOpenPosOrders(S.data.pos || [], S.data.sales || [], date, outlet);
+  if (!open.length) { toast('No open POS orders to close for ' + outlet + ' on ' + date); return; }
+  const existing = (S.data.sales || []).find(s => s.date === date && (s.outlet || OUTLETS[0]) === outlet);
+  const doPost = async merge => {
+    const saleObj = aggregatePosToSale(open, {
+      date,
+      outlet,
+      products: S.data.products,
+      drinks: S.data.drinks,
+      existingSale: existing,
+      merge,
+      staff: S.who || 'POS'
+    });
+    await Store.save('sales', saleObj);
+    for (const o of open) {
+      await Store.save('pos', { ...o, settledSaleId: saleObj.id });
+    }
+    toast(`Posted ${open.length} POS orders to Daily Sales (${money(calcSale(saleObj).sales)})`);
+    render();
+  };
+  if (existing && !forceMode) {
+    showPosConflictModal(date, outlet, open, existing, doPost);
+  } else {
+    await doPost(forceMode === 'merge');
+  }
+}
+
+function vPos(v) {
+  const d = getPosDraft();
+  const outlets = allowedOutletList();
+  if (!outlets.includes(d.outlet)) d.outlet = outlets[0] || OUTLETS[0];
+  const ps = S.data.products.filter(p => p.active !== false);
+  const ds = S.data.drinks.filter(x => x.active !== false);
+  const st = liveStockForPos(d.outlet);
+  const allPos = (S.data.pos || []).filter(o => o && o.date === d.date && (o.outlet || OUTLETS[0]) === d.outlet);
+  const openToday = getOpenPosOrders(S.data.pos || [], S.data.sales || [], d.date, d.outlet);
+  const conflicts = findPosConflicts(S.data.sales || [], S.data.pos || []).filter(c => c.date === d.date && c.outlet === d.outlet);
+  const dayTotal = allPos.filter(o => o.status !== 'void').reduce((a, o) => a + calcPosOrder(o, S.data.products, S.data.drinks).total, 0);
+  const dayCash = allPos.filter(o => o.status !== 'void' && (o.payMethod || 'cash') === 'cash').reduce((a, o) => a + calcPosOrder(o, S.data.products, S.data.drinks).total, 0);
+  const dayDig = dayTotal - dayCash;
+  const orderCalc = calcPosOrder({ lines: d.lines, drinks: d.drinks, discount: d.discount, payMethod: d.payMethod, paid: d.paid }, S.data.products, S.data.drinks);
+  const offlineNote = (!navigator.onLine || (S.syncQueue && S.syncQueue.length > 0))
+    ? `<div class="draft-bar" style="margin-bottom:10px"><span>${navigator.onLine ? `${S.syncQueue.length} offline item(s) waiting to sync.` : 'Offline mode: POS orders save locally and auto-sync when online.'}</span>${navigator.onLine && S.syncQueue.length ? '<span class="sp"></span><button type="button" class="btn sm pri" data-act="syncNow">Sync now</button>' : ''}</div>`
+    : '';
+  const conflictNote = conflicts.length && S.role === 'admin'
+    ? `<div class="draft-bar" style="border-color:var(--bad);background:var(--bad-soft)"><span><b>Both Manual Sales &amp; open POS exist</b> for ${esc(d.outlet)} (${d.date}). Close POS to avoid mismatch.</span><span class="sp"></span><button type="button" class="btn sm pri" data-act="posCloseDay">Resolve &amp; Close</button></div>`
+    : '';
+
+  const q = (d.q || '').trim().toLowerCase();
+  const cpFiltered = (d.cat === 'all' || d.cat === 'cp') ? ps.filter(p => !q || p.name.toLowerCase().includes(q)) : [];
+  const drFiltered = (d.cat === 'all' || d.cat === 'drink') ? ds.filter(x => !q || x.name.toLowerCase().includes(q)) : [];
+
+  const cartRows = [];
+  for (const [id, l] of Object.entries(d.lines)) {
+    const p = prod(id);
+    if (!p) continue;
+    if (num(l.pc) > 0) cartRows.push({ type: 'pc', id, name: p.name, sub: `${money(p.spc)}/pc`, q: num(l.pc), amt: num(l.pc) * num(p.spc) });
+    if (num(l.pk) > 0) cartRows.push({ type: 'pk', id, name: p.name + ' (Pack)', sub: `${money(p.spk)}/pk`, q: num(l.pk), amt: num(l.pk) * num(p.spk) });
+  }
+  for (const [id, x] of Object.entries(d.drinks)) {
+    const m = drk(id);
+    if (!m || !num(x.q)) continue;
+    cartRows.push({ type: 'dr', id, name: m.name, sub: `${money(m.sell)}/unit`, q: num(x.q), amt: num(x.q) * num(m.sell) });
+  }
+
+  const headerHtml = `${S.role === 'admin' ? '' : ''}${offlineNote}${conflictNote}
+    <div class="row" style="margin-bottom:10px">
+      <h2>POS Counter</h2>
+      <span class="sp"></span>
+      <select id="posOutlet" style="width:auto;min-height:36px;padding:5px 10px" ${outlets.length <= 1 ? 'disabled' : ''}>${outlets.map(o => `<option ${d.outlet === o ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>
+      <input type="date" id="posDate" value="${d.date}" style="width:148px;min-height:36px;padding:5px 10px">
+    </div>
+    <div class="subtabs">
+      <button type="button" class="chip" data-psub="sell" aria-pressed="${d.sub === 'sell'}">New Order</button>
+      <button type="button" class="chip" data-psub="orders" aria-pressed="${d.sub === 'orders'}">Today's Orders (${allPos.filter(o => o.status !== 'void').length}) · ${money(dayTotal)}</button>
+      ${S.role === 'admin' && openToday.length ? `<button type="button" class="btn sm pri" style="margin-left:auto" data-act="posCloseDay">Close POS (${openToday.length}) → Sales</button>` : ''}
+    </div>`;
+
+  if (d.sub === 'orders') {
+    const sorted = [...allPos].sort((a, b) => (b.at || 0) - (a.at || 0));
+    v.innerHTML = `${headerHtml}
+      <div class="grid kpis" style="margin-bottom:12px">
+        ${kpi('POS Sales Today', money(dayTotal), `${allPos.filter(o => o.status !== 'void').length} paid orders`)}
+        ${kpi('Cash Sales', money(dayCash), 'Cash drawer')}
+        ${kpi('Digital / Due', money(dayDig), 'bKash, QR, Card, Apps, Due')}
+        ${kpi('Open (Unclosed)', openToday.length, openToday.length ? 'Live in Home & Stock' : 'All posted to Sales')}
+      </div>
+      <div class="card">
+        <div class="row" style="margin-bottom:8px"><h3>Orders — ${esc(d.outlet)} (${esc(d.date)})</h3><span class="sp"></span>${S.role === 'admin' && openToday.length ? '<button type="button" class="btn sm pri" data-act="posCloseDay">Close &amp; Post to Daily Sales</button>' : ''}</div>
+        ${sorted.length ? sorted.map(o => {
+          const c = calcPosOrder(o, S.data.products, S.data.drinks);
+          const pm = (PAY_METHODS.find(x => x.k === o.payMethod) || { name: o.payMethod }).name;
+          const settled = !!o.settledSaleId;
+          return `<div class="pos-order ${o.status === 'void' ? 'void' : ''}">
+            <div class="row" style="gap:6px">
+              <b>${esc(o.num)}</b>
+              <span class="small muted">${new Date(o.at || Date.now()).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })} · ${esc(o.staff || 'POS')}</span>
+              <span class="tag ${o.status === 'void' ? 'out' : settled ? 'ok' : 'low'}">${o.status === 'void' ? 'Void' : settled ? 'Posted' : 'Open'}</span>
+              <span class="sp"></span>
+              <b>${money(c.total)}</b>
+            </div>
+            <div class="row small muted" style="margin-top:4px;gap:8px">
+              <span>${esc(pm)}${o.customer ? ' · ' + esc(o.customer) : ''} · ${Math.round(c.itemCount)} item(s)</span>
+              <span class="sp"></span>
+              <button type="button" class="btn sm" data-act="posReceipt" data-id="${o.id}">Receipt</button>
+              ${o.status !== 'void' && !settled ? `<button type="button" class="btn sm danger" data-act="posVoid" data-id="${o.id}">Void</button>` : ''}
+            </div>
+          </div>`;
+        }).join('') : '<div class="empty">No POS orders yet for this date and outlet.</div>'}
+      </div>
+      <div class="note">Once you press <b>Close POS → Sales</b>, orders merge into the official Daily Sales Report so you can add daily costs (oil, gas, rent) and cash count — with zero double-counting!</div>`;
+    bindPosEvents(v, d);
+    return;
+  }
+
+  const cartPanelHtml = `<div class="card pos-cart-panel ${d.cartOpen ? 'open' : ''}" id="posCartPanel">
+    <div class="row" style="margin-bottom:8px">
+      <h3>Current Order</h3>
+      <span class="sp"></span>
+      ${cartRows.length ? '<button type="button" class="btn sm danger" data-act="posClear">Clear</button>' : ''}
+      ${d.cartOpen ? '<button type="button" class="btn sm" data-act="posCloseCart">Close</button>' : ''}
+    </div>
+    ${cartRows.length ? `<div>${cartRows.map(r => `<div class="citem">
+      <div style="min-width:0"><b>${esc(r.name)}</b><div class="small muted">${r.sub} · <b>${money(r.amt)}</b></div></div>
+      <div class="qtyctl">
+        <button type="button" data-qact="dec" data-t="${r.type}" data-id="${r.id}" aria-label="Decrease">−</button>
+        <span>${r.q}</span>
+        <button type="button" data-qact="inc" data-t="${r.type}" data-id="${r.id}" aria-label="Increase">+</button>
+      </div>
+    </div>`).join('')}</div>` : '<div class="empty" style="padding:18px 8px">Tap items to add them to this order.</div>'}
+    <div style="border-top:1px solid var(--line);margin-top:10px;padding-top:10px">
+      <div class="in2" style="margin-top:0">
+        <label class="f">Discount (৳)<input type="number" id="posDisc" inputmode="decimal" min="0" value="${esc(d.discount)}" placeholder="0" style="min-height:36px;padding:5px 8px"></label>
+        <label class="f">Customer (opt)<input id="posCust" value="${esc(d.customer)}" placeholder="Name / phone" style="min-height:36px;padding:5px 8px"></label>
+      </div>
+      <div class="small muted" style="margin:10px 0 4px">Payment method</div>
+      <div class="pay-chips">${PAY_METHODS.map(pm => `<button type="button" class="chip" data-pm="${pm.k}" aria-pressed="${d.payMethod === pm.k}">${pm.name}</button>`).join('')}</div>
+      ${d.payMethod === 'cash' ? `<div style="margin-top:8px">
+        <label class="f">Cash received (৳)<input type="number" id="posPaid" inputmode="decimal" min="0" value="${esc(d.paid)}" placeholder="${Math.round(orderCalc.total)}" style="min-height:38px;padding:5px 8px"></label>
+        <div class="quick-cash">
+          <button type="button" data-qc="${Math.round(orderCalc.total)}">Exact</button>
+          <button type="button" data-qc="100">৳100</button>
+          <button type="button" data-qc="500">৳500</button>
+          <button type="button" data-qc="1000">৳1000</button>
+          <button type="button" data-qc="2000">৳2000</button>
+        </div>
+        ${d.paid !== '' && orderCalc.total > 0 ? `<div class="change-box ${num(d.paid) < orderCalc.total ? 'short' : ''}"><span>${num(d.paid) < orderCalc.total ? 'Short by' : 'Change to return'}</span><span>${money(Math.abs(num(d.paid) - orderCalc.total))}</span></div>` : ''}
+      </div>` : ''}
+      <label class="f" style="margin-top:8px">Note (optional)<input id="posNote" value="${esc(d.note)}" placeholder="Table / takeaway / ref" style="min-height:36px;padding:5px 8px"></label>
+      <div style="margin-top:10px;padding-top:10px;border-top:1px solid var(--line)">
+        ${orderCalc.discount > 0 ? `<div class="orow small"><span>Subtotal</span><b>${money(orderCalc.subtotal)}</b></div><div class="orow small"><span>Discount</span><b>−${money(orderCalc.discount)}</b></div>` : ''}
+        <div class="orow" style="border:0;font-size:18px;font-family:var(--font-head)"><span>Total</span><b>${money(orderCalc.total)}</b></div>
+      </div>
+      <button type="button" class="btn pri" style="width:100%;min-height:46px;font-size:15px;margin-top:6px" data-act="posCheckout" ${!cartRows.length ? 'disabled' : ''}>Complete Sale · ${money(orderCalc.total)}</button>
+    </div>
+  </div>`;
+
+  v.innerHTML = `${headerHtml}
+    <div class="pos-layout">
+      <div>
+        <div class="pos-catbar">
+          <button type="button" class="chip" data-pcat="all" aria-pressed="${d.cat === 'all'}">All (${ps.length + ds.length})</button>
+          <button type="button" class="chip" data-pcat="cp" aria-pressed="${d.cat === 'cp'}">CP Food (${ps.length})</button>
+          <button type="button" class="chip" data-pcat="drink" aria-pressed="${d.cat === 'drink'}">Drinks (${ds.length})</button>
+          <input type="search" id="posSearch" placeholder="Search menu…" value="${esc(d.q)}" style="flex:1;min-width:140px;min-height:36px;padding:5px 10px">
+        </div>
+        <div class="pos-grid">
+          ${cpFiltered.map(p => {
+            const l = d.lines[p.id] || {};
+            const inCart = num(l.pc) + num(l.pk);
+            const left = st.cp[p.id];
+            const hasLeft = left != null;
+            const oos = hasLeft && left <= 0;
+            const low = hasLeft && left > 0 && left <= (p.minPk || 0) * safePpk(p.ppk);
+            return `<div class="pcard ${inCart ? 'incart' : ''} ${oos ? 'oos' : ''}" data-add="pc" data-id="${p.id}" role="button" tabindex="0">
+              ${inCart ? `<span class="qbadge">${inCart}</span>` : ''}
+              <div>
+                <div class="pname">${esc(p.name)}</div>
+                <div class="pprice">${money(p.spc)}<span class="small muted">/pc</span></div>
+              </div>
+              <div>
+                <div class="pmeta">
+                  <span>${safePpk(p.ppk)}/pk</span>
+                  ${hasLeft ? `<span class="tag ${oos ? 'out' : low ? 'low' : 'ok'}" style="padding:0 5px;font-size:10px">${packs(left, p.ppk)}</span>` : ''}
+                </div>
+                ${safePpk(p.ppk) > 1 ? `<button type="button" class="pkbtn" data-add="pk" data-id="${p.id}">+1 Pack (${money(p.spk)})</button>` : ''}
+              </div>
+            </div>`;
+          }).join('')}
+          ${drFiltered.map(x => {
+            const qIn = num((d.drinks[x.id] || {}).q);
+            const left = st.dr[x.id];
+            const hasLeft = left != null;
+            const oos = hasLeft && left <= 0;
+            const low = hasLeft && left > 0 && num(x.minQty) > 0 && left <= num(x.minQty);
+            return `<div class="pcard ${qIn ? 'incart' : ''} ${oos ? 'oos' : ''}" data-add="dr" data-id="${x.id}" role="button" tabindex="0">
+              ${qIn ? `<span class="qbadge">${qIn}</span>` : ''}
+              <div>
+                <div class="pname">${esc(x.name)}</div>
+                <div class="pprice">${money(x.sell)}</div>
+              </div>
+              <div class="pmeta">
+                <span>Drink</span>
+                ${hasLeft ? `<span class="tag ${oos ? 'out' : low ? 'low' : 'ok'}" style="padding:0 5px;font-size:10px">${Math.round(left)}</span>` : ''}
+              </div>
+            </div>`;
+          }).join('')}
+        </div>
+        ${!cpFiltered.length && !drFiltered.length ? '<div class="empty card">No menu items match. Load the sample menu in Home or add items in Setup.</div>' : ''}
+      </div>
+      ${cartPanelHtml}
+    </div>
+    ${d.cartOpen ? '<div class="cart-backdrop" data-act="posCloseCart"></div>' : ''}
+    ${!d.cartOpen ? `<button type="button" class="pos-cart-bar" data-act="posOpenCart"><span>${Math.round(orderCalc.itemCount)} item(s)</span><span class="sp" style="text-align:left">${money(orderCalc.total)}</span><span>Checkout →</span></button>` : ''}`;
+
+  bindPosEvents(v, d);
+}
+
+function bindPosEvents(v, d) {
+  v.onchange = e => {
+    const t = e.target;
+    if (t.id === 'posOutlet') { d.outlet = t.value; lsSet('cpfs-outlet', t.value); savePosDraft(); render(); }
+    if (t.id === 'posDate') { d.date = t.value || today(); savePosDraft(); render(); }
+  };
+  v.oninput = e => {
+    const t = e.target;
+    if (t.id === 'posSearch') {
+      d.q = t.value;
+      const pos = t.selectionStart;
+      savePosDraft();
+      render();
+      const n = $('#posSearch');
+      if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch (x) {} }
+      return;
+    }
+    if (t.id === 'posDisc') { d.discount = t.value; savePosDraft(); render(); const n = $('#posDisc'); if (n) n.focus(); }
+    if (t.id === 'posPaid') { d.paid = t.value; savePosDraft(); render(); const n = $('#posPaid'); if (n) n.focus(); }
+    if (t.id === 'posCust') { d.customer = t.value; savePosDraft(); }
+    if (t.id === 'posNote') { d.note = t.value; savePosDraft(); }
+  };
+  v.onclick = async e => {
+    const psub = e.target.closest('[data-psub]');
+    if (psub) { d.sub = psub.dataset.psub; savePosDraft(); render(); return; }
+    const pcat = e.target.closest('[data-pcat]');
+    if (pcat) { d.cat = pcat.dataset.pcat; savePosDraft(); render(); return; }
+    const pm = e.target.closest('[data-pm]');
+    if (pm) { d.payMethod = pm.dataset.pm; savePosDraft(); render(); return; }
+    const qc = e.target.closest('[data-qc]');
+    if (qc) { d.paid = qc.dataset.qc; savePosDraft(); render(); return; }
+
+    const add = e.target.closest('[data-add]');
+    if (add) {
+      e.stopPropagation();
+      const kind = add.dataset.add;
+      const id = add.dataset.id;
+      if (kind === 'pc' || kind === 'pk') {
+        const p = prod(id); if (!p) return;
+        const cur = d.lines[id] = d.lines[id] || { pk: 0, pc: 0, ppk: safePpk(p.ppk), bpk: num(p.bpk), spk: num(p.spk), spc: num(p.spc) };
+        cur[kind] = num(cur[kind]) + 1;
+      } else {
+        const m = drk(id); if (!m) return;
+        const cur = d.drinks[id] = d.drinks[id] || { q: 0, sell: num(m.sell), amt: 0, c: num(m.cost) };
+        cur.q = num(cur.q) + 1;
+        cur.amt = cur.q * num(m.sell);
+      }
+      savePosDraft();
+      render();
+      return;
+    }
+
+    const qb = e.target.closest('[data-qact]');
+    if (qb) {
+      const { qact, t, id } = qb.dataset;
+      const delta = qact === 'inc' ? 1 : -1;
+      if (t === 'pc' || t === 'pk') {
+        const cur = d.lines[id]; if (!cur) return;
+        cur[t] = Math.max(0, num(cur[t]) + delta);
+        if (!num(cur.pc) && !num(cur.pk)) delete d.lines[id];
+      } else {
+        const cur = d.drinks[id]; if (!cur) return;
+        cur.q = Math.max(0, num(cur.q) + delta);
+        cur.amt = cur.q * num(cur.sell);
+        if (!cur.q) delete d.drinks[id];
+      }
+      savePosDraft();
+      render();
+      return;
+    }
+
+    const b = e.target.closest('[data-act]');
+    if (!b) return;
+    const a = b.dataset.act;
+    if (a === 'posOpenCart') { d.cartOpen = true; render(); return; }
+    if (a === 'posCloseCart') { d.cartOpen = false; render(); return; }
+    if (a === 'posClear') { clearPosCart(); render(); return; }
+    if (a === 'syncNow') { await flushSyncQueue(true); return; }
+    if (a === 'posCloseDay') { await closePosForDay(d.date, d.outlet); return; }
+    if (a === 'posReceipt') {
+      const o = (S.data.pos || []).find(x => x.id === b.dataset.id);
+      if (o) showReceiptModal(o);
+      return;
+    }
+    if (a === 'posVoid') {
+      armDelete(b, async () => {
+        const o = (S.data.pos || []).find(x => x.id === b.dataset.id);
+        if (!o) return;
+        await Store.save('pos', { ...o, status: 'void', voidAt: Date.now(), voidBy: S.who || 'Staff' });
+        toast('Order ' + o.num + ' voided');
+        render();
+      });
+      return;
+    }
+    if (a === 'posCheckout') {
+      const lines = {};
+      for (const [id, l] of Object.entries(d.lines)) {
+        if (!num(l.pk) && !num(l.pc)) continue;
+        const p = prod(id) || {};
+        lines[id] = { pk: num(l.pk), pc: num(l.pc), ppk: safePpk(l.ppk || p.ppk), bpk: num(l.bpk || p.bpk), spk: num(l.spk || p.spk), spc: num(l.spc || p.spc) };
+      }
+      const drinks = {};
+      for (const [id, x] of Object.entries(d.drinks)) {
+        if (!num(x.q)) continue;
+        const m = drk(id) || {};
+        drinks[id] = { q: num(x.q), sell: num(x.sell || m.sell), amt: num(x.q) * num(x.sell || m.sell), c: num(x.c != null ? x.c : m.cost) };
+      }
+      if (!Object.keys(lines).length && !Object.keys(drinks).length) { toast('Add at least one item first'); return; }
+      const calc = calcPosOrder({ lines, drinks, discount: d.discount, payMethod: d.payMethod, paid: d.paid }, S.data.products, S.data.drinks);
+      const order = {
+        id: uid('o'),
+        num: nextOrderNo(S.data.pos || [], d.date),
+        date: d.date,
+        at: Date.now(),
+        outlet: d.outlet,
+        staff: S.who || 'POS',
+        lines,
+        drinks,
+        discount: calc.discount,
+        payMethod: d.payMethod,
+        paid: d.payMethod === 'cash' && d.paid !== '' ? num(d.paid) : calc.total,
+        customer: (d.customer || '').trim(),
+        note: (d.note || '').trim(),
+        status: 'paid',
+        settledSaleId: null
+      };
+      b.disabled = true;
+      try {
+        await Store.save('pos', order);
+        clearPosCart();
+        toast(`Order ${order.num} saved · ${money(calc.total)}`);
+        render();
+        showReceiptModal(order);
+      } catch (err) {
+        b.disabled = false;
+        toast('Could not save order: ' + (err.message || 'error'));
+      }
+    }
+  };
+}
+function vSuperAdmin(v) {
+  if (!S.adminSub) S.adminSub = 'staff';
+  const sub = S.adminSub;
+  const isCloud = S.mode === 'supabase';
+  const profs = isCloud ? (S.sbProfiles || []) : [];
+  const pend = isCloud ? (S.sbInbox || []).filter(i => i.status === 'pending') : pendingItems();
+  const recent = isCloud ? (S.sbInbox || []).filter(i => i.status !== 'pending').slice(0, 12) : [];
+  const qLen = (S.syncQueue || []).length;
+  const activeOutlets = activeOutletsList();
+
+  const header = `<div class="row" style="margin-bottom:10px">
+      <h2>Super Admin Panel</h2>
+      <span class="sp"></span>
+      <span class="tag ${isCloud ? 'ok' : 'low'}">${isCloud ? 'Supabase Cloud' : S.mode === 'local' ? 'Local Offline' : S.mode}</span>
+    </div>
+    <div class="subtabs">
+      <button type="button" class="chip" data-asub="staff" aria-pressed="${sub === 'staff'}">Staff &amp; Access${pend.length ? ` (${pend.length})` : ''}</button>
+      <button type="button" class="chip" data-asub="system" aria-pressed="${sub === 'system'}">System &amp; Sync${qLen ? ` (${qLen})` : ''}</button>
+      <button type="button" class="chip" data-asub="keys" aria-pressed="${sub === 'keys'}">Offline Staff File &amp; Keys</button>
+    </div>`;
+
+  if (sub === 'system') {
+    const totalSales = (S.data.sales || []).length;
+    const totalPos = (S.data.pos || []).filter(o => o && o.status !== 'void').length;
+    const totalProds = (S.data.products || []).length + (S.data.drinks || []).length;
+    const activeStaff = profs.filter(p => p.active && p.role !== 'owner').length;
+    v.innerHTML = `${header}
+      <div class="grid kpis">
+        ${kpi('Sync Queue', qLen, qLen ? 'Waiting for internet' : 'All changes synced')}
+        ${kpi('Active Outlets', activeOutlets.length, 'Shown across app')}
+        ${kpi('Staff Accounts', activeStaff, `${profs.length} total cloud profiles`)}
+        ${kpi('Records', totalSales + totalPos, `${totalSales} sales · ${totalPos} POS · ${totalProds} menu`)}
+      </div>
+      <div class="card sec">
+        <div class="row"><h3>Offline Sync Queue</h3><span class="sp"></span>
+          ${qLen ? '<button type="button" class="btn sm pri" data-act="saSyncNow">Sync now</button><button type="button" class="btn sm danger" data-act="saClearQueue">Clear queue</button>' : ''}
+          ${isCloud ? '<button type="button" class="btn sm" data-act="saReloadCloud">Refresh from Cloud</button>' : ''}
+        </div>
+        ${qLen ? (S.syncQueue || []).slice(0, 20).map(op => `<div class="orow small"><span><b>${esc(op.op.toUpperCase())}</b> ${esc(op.col)}/${esc(op.id)}</span><span class="muted">${fmtAt(op.at)}</span></div>`).join('') : '<div class="muted small" style="margin-top:8px">No pending offline writes. Every change made offline queues here and syncs automatically when online.</div>'}
+      </div>
+      <div class="card sec">
+        <h3>Active Outlets</h3>
+        <div class="note" style="margin:4px 0 8px">Select which outlets appear in POS, Sales, Stock, and Staff permissions.</div>
+        <div class="perm-grid" id="saOutletGrid">
+          ${OUTLETS.map(o => `<label class="perm-chip"><input type="checkbox" data-saout="${esc(o)}" ${activeOutlets.includes(o) ? 'checked' : ''}>${esc(o)}</label>`).join('')}
+        </div>
+        <div class="row" style="margin-top:10px"><button type="button" class="btn pri sm" data-act="saSaveOutlets">Save active outlets</button></div>
+      </div>
+      <div class="card sec">
+        <h3>Quick System Controls</h3>
+        <div class="row" style="margin-top:8px">
+          <button type="button" class="btn sm" data-act="saBackup">Download JSON Backup</button>
+          <button type="button" class="btn sm" data-act="saGoSetup">Cloud &amp; Fee Setup</button>
+          <button type="button" class="btn sm danger" data-act="saTrimAudit">Trim Edit History (keep 50)</button>
+        </div>
+      </div>`;
+    bindAdminSystem(v);
+    return;
+  }
+
+  if (sub === 'keys') {
+    vStaffOfflineKeys(v, header);
+    return;
+  }
+
+  // Staff & Access control panel
+  if (!isCloud) {
+    v.innerHTML = `${header}
+      <div class="card">
+        <h3>Cloud Login required for live multi-user permissions</h3>
+        <p class="small muted" style="margin:6px 0 10px">You are currently in offline/local mode. Sign in to your Supabase Cloud account from Setup to manage staff section &amp; outlet permissions live.</p>
+        <div class="row"><button type="button" class="btn pri sm" data-act="saGoSetup">Open Cloud Login (Setup)</button><button type="button" class="btn sm" data-act="saGoKeys">Use Offline Staff Keys</button></div>
+      </div>`;
+    v.onclick = e => {
+      const asub = e.target.closest('[data-asub]'); if (asub) { S.adminSub = asub.dataset.asub; render(); return; }
+      const b = e.target.closest('[data-act]'); if (!b) return;
+      if (b.dataset.act === 'saGoSetup') go('setup');
+      if (b.dataset.act === 'saGoKeys') { S.adminSub = 'keys'; render(); }
+    };
+    return;
+  }
+
+  v.innerHTML = `${header}
+    <div class="card">
+      <b>Granular Role, Section &amp; Outlet Access</b>
+      <div class="note" style="margin:4px 0 0">Choose exactly which <b>sections</b> (Home, POS, Sales, Buy, Stock, Outlook, Records, Setup, Admin) and which <b>outlets</b> each staff member can access. Postgres RLS enforces POS &amp; outlet security on the server — staff never see buy prices or profit unless promoted to Owner.</div>
+    </div>
+    <div class="card sec">
+      <h2>Users (${profs.length})</h2>
+      ${profs.length ? profs.map(p => {
+        const isMe = S.me && p.id === S.me.id;
+        const perms = normalizePermissions(p.role, p.permissions);
+        const outs = normalizeOutlets(p);
+        const allOut = outs.includes('any');
+        return `<div class="srow" data-prof="${p.id}">
+          <div class="row" style="gap:8px">
+            <b>${esc(p.full_name || p.email || 'User')}</b>
+            <span class="tag ${p.role === 'owner' ? 'ok' : p.active ? 'ok' : 'low'}">${p.role === 'owner' ? 'Super Admin' : p.active ? 'Active' : 'Pending / Blocked'}</span>
+            ${isMe ? '<span class="small muted">(you)</span>' : ''}
+            <span class="sp"></span>
+            <span class="small muted">${esc(p.email || '')}</span>
+          </div>
+          ${p.role === 'owner' ? `<div class="small muted" style="margin-top:6px">Full access to all sections and all outlets.</div>${!isMe ? `<div class="row" style="margin-top:6px"><button type="button" class="btn sm" data-act="saDemote" data-id="${p.id}">Change to Staff</button></div>` : ''}` : `
+            <div style="margin-top:8px">
+              <div class="small muted">Section access</div>
+              <div class="perm-grid">
+                ${SECTIONS.map(([k, lbl]) => `<label class="perm-chip"><input type="checkbox" data-pperm="${p.id}" value="${k}" ${perms.includes(k) ? 'checked' : ''}>${lbl}</label>`).join('')}
+              </div>
+            </div>
+            <div style="margin-top:8px">
+              <div class="small muted">Outlet access</div>
+              <div class="perm-grid">
+                <label class="perm-chip"><input type="checkbox" data-pout="${p.id}" value="any" ${allOut ? 'checked' : ''}>All outlets</label>
+                ${activeOutlets.map(o => `<label class="perm-chip"><input type="checkbox" data-pout="${p.id}" value="${esc(o)}" ${!allOut && outs.includes(o) ? 'checked' : ''}>${esc(o)}</label>`).join('')}
+              </div>
+            </div>
+            <div class="row" style="gap:8px;margin-top:10px">
+              <button type="button" class="btn sm pri" data-act="saSaveProf" data-id="${p.id}">Save access</button>
+              ${p.active ? `<button type="button" class="btn sm danger" data-act="sbBlock" data-id="${p.id}">Block</button>` : `<button type="button" class="btn sm pri" data-act="sbApprove" data-id="${p.id}">Approve</button>`}
+              <button type="button" class="btn sm" data-act="saPromote" data-id="${p.id}">Make Super Admin</button>
+            </div>
+          `}
+        </div>`;
+      }).join('') : '<div class="empty">No user accounts yet.</div>'}
+    </div>
+    <div class="card sec">
+      <h2>Entries waiting (${pend.length})</h2>
+      ${pend.length ? pend.map(it => `<div class="srow"><div class="row" style="gap:8px"><b>${esc(it.staff_name || 'Staff')}</b><span class="sp"></span><span class="small muted">${fmtAt(new Date(it.created_at).getTime())}</span></div>
+        <div>${it.type === 'sale' ? 'Sales' : 'Purchase'} · ${esc(it.outlet || '')} · ${dlong(it.entry_date || today())}</div>
+        <div class="row" style="gap:8px;margin-top:6px"><button type="button" class="btn sm pri" data-act="sbImp" data-id="${it.id}">Approve &amp; add</button><button type="button" class="btn sm danger" data-act="sbRej" data-id="${it.id}">Reject</button></div></div>`).join('') : '<div class="empty">Nothing waiting in inbox.</div>'}
+      ${recent.length ? `<div class="small muted" style="margin:10px 0 4px">Recently handled</div>${recent.map(it => `<div class="orow"><span>${esc(it.staff_name || 'Staff')} · ${it.type === 'sale' ? 'Sales' : 'Purchase'} · ${esc(it.outlet)} · ${dlong(it.entry_date || today())}</span><span class="tag ${it.status === 'imported' ? 'ok' : 'out'}">${it.status === 'imported' ? 'Added' : 'Rejected'}</span></div>`).join('')}` : ''}
+    </div>`;
+
+  v.onchange = e => {
+    const t = e.target;
+    if (t.dataset.pout) {
+      const pid = t.dataset.pout;
+      if (t.value === 'any' && t.checked) {
+        v.querySelectorAll(`input[data-pout="${pid}"]`).forEach(c => { if (c.value !== 'any') c.checked = false; });
+      } else if (t.value !== 'any' && t.checked) {
+        const anyBox = v.querySelector(`input[data-pout="${pid}"][value="any"]`);
+        if (anyBox) anyBox.checked = false;
+      }
+    }
+  };
+  v.onclick = async e => {
+    const asub = e.target.closest('[data-asub]'); if (asub) { S.adminSub = asub.dataset.asub; render(); return; }
+    const b = e.target.closest('[data-act]'); if (!b) return;
+    const a = b.dataset.act, id = b.dataset.id;
+    try {
+      if (a === 'saSaveProf') {
+        const perms = [...v.querySelectorAll(`input[data-pperm="${id}"]:checked`)].map(c => c.value);
+        let outs = [...v.querySelectorAll(`input[data-pout="${id}"]:checked`)].map(c => c.value);
+        if (!outs.length || outs.includes('any')) outs = ['any'];
+        const primaryOutlet = outs.includes('any') ? 'any' : outs[0];
+        const { error } = await S.sb.from('profiles').update({ permissions: perms, outlets: outs, outlet: primaryOutlet, updated_at: new Date().toISOString() }).eq('id', id);
+        if (error) throw error;
+        const p = S.sbProfiles.find(x => x.id === id);
+        if (p) { p.permissions = perms; p.outlets = outs; p.outlet = primaryOutlet; }
+        toast('Access permissions saved');
+        render();
+      }
+      if (a === 'sbApprove' || a === 'sbBlock') {
+        const active = a === 'sbApprove';
+        const { error } = await S.sb.from('profiles').update({ active, updated_at: new Date().toISOString() }).eq('id', id);
+        if (error) throw error;
+        const p = S.sbProfiles.find(x => x.id === id); if (p) p.active = active;
+        toast(active ? 'Staff approved' : 'Staff blocked'); render();
+      }
+      if (a === 'saPromote' || a === 'saDemote') {
+        armDelete(b, async () => {
+          const role = a === 'saPromote' ? 'owner' : 'staff';
+          const { error } = await S.sb.from('profiles').update({ role, active: true, updated_at: new Date().toISOString() }).eq('id', id);
+          if (error) throw error;
+          const p = S.sbProfiles.find(x => x.id === id); if (p) { p.role = role; p.active = true; }
+          toast(role === 'owner' ? 'Promoted to Super Admin' : 'Changed to Staff'); render();
+        });
+      }
+      if (a === 'sbImp' || a === 'sbRej') {
+        const it = (S.sbInbox || []).find(x => x.id === id); if (!it) return; b.disabled = true;
+        if (a === 'sbImp') {
+          const m = await importEntry('manual', { id: 'sb_' + id, type: it.type, staffName: it.staff_name || 'Staff', payload: it.payload || {} });
+          await S.sb.from('staff_submissions').update({ status: 'imported', reviewed_by: S.me.id, reviewed_at: new Date().toISOString() }).eq('id', id);
+          it.status = 'imported'; toast('Added: ' + m); render();
+        } else {
+          await S.sb.from('staff_submissions').update({ status: 'rejected', reviewed_by: S.me.id, reviewed_at: new Date().toISOString() }).eq('id', id);
+          it.status = 'rejected'; toast('Rejected'); render();
+        }
+      }
+    } catch (err) { b.disabled = false; toast(err.message || 'Could not update'); }
+  };
+}
+
+function bindAdminSystem(v) {
+  v.onclick = async e => {
+    const asub = e.target.closest('[data-asub]'); if (asub) { S.adminSub = asub.dataset.asub; render(); return; }
+    const b = e.target.closest('[data-act]'); if (!b) return;
+    const a = b.dataset.act;
+    try {
+      if (a === 'saSyncNow') await flushSyncQueue(true);
+      if (a === 'saClearQueue') armDelete(b, () => { S.syncQueue = []; saveSyncQueue(); setPill(); toast('Sync queue cleared'); render(); });
+      if (a === 'saReloadCloud') { b.disabled = true; await sbLoadOwnerData(); toast('Synced fresh data from Cloud'); render(); }
+      if (a === 'saSaveOutlets') {
+        const list = [...v.querySelectorAll('input[data-saout]:checked')].map(c => c.dataset.saout);
+        if (!list.length) { toast('Keep at least one outlet active'); return; }
+        await Store.save('settings', { id: 'outlets', list });
+        toast('Active outlets saved (' + list.length + ')');
+        render();
+      }
+      if (a === 'saBackup') {
+        const j = JSON.stringify(S.data, null, 1);
+        await saveFile('cp-five-star-backup-' + today() + '.json', j, 'application/json');
+        toast('Backup saved');
+      }
+      if (a === 'saGoSetup') go('setup');
+      if (a === 'saTrimAudit') armDelete(b, async () => {
+        const keep = [...S.data.audit].sort((x, y) => y.at - x.at).slice(0, 50);
+        const drop = S.data.audit.filter(x => !keep.some(k => k.id === x.id));
+        if (S.mode === 'cloud' || S.mode === 'supabase') { for (const x of drop) await Store._remove('audit', x.id); }
+        else { S.data.audit = keep; Store.persist(); }
+        toast('Edit history trimmed to latest 50'); render();
+      });
+    } catch (err) { toast(err.message || 'Action failed'); }
+  };
+}
+
+function vStaffOfflineKeys(v, header) {
+  v.innerHTML = `${header}
+  <div class="card"><h2>Staff keys (for offline staff file)</h2><div class="note" style="margin:0 0 8px">Give each staff member their own key. Their WhatsApp entries are accepted only while the key is Active.</div>
+   ${S.data.settings.filter(x => x.id.startsWith('key_')).map(k => `<div class="srow"><div class="row" style="gap:8px"><b>${esc(k.name)}</b><span class="tag ${k.status === 'active' ? 'ok' : 'out'}">${k.status === 'active' ? 'Active' : 'Blocked'}</span><span class="sp"></span><code style="font-size:16px;letter-spacing:1px">${esc(k.id.slice(4))}</code></div><div class="small muted">${esc(k.outlet === 'any' || !k.outlet ? 'Any outlet' : k.outlet)}${k.device ? ' · ' + esc(k.device) : ''}</div>
+   <div class="row" style="gap:8px;margin-top:6px"><button class="btn sm ${k.status === 'active' ? 'danger' : 'pri'}" data-act="keyToggle" data-id="${k.id}">${k.status === 'active' ? 'Block' : 'Unblock'}</button><button class="btn sm danger" data-act="keyDel" data-id="${k.id}">Remove</button></div></div>`).join('') || '<div class="empty">No keys yet.</div>'}
+   <div class="fgrid" style="margin-top:10px"><label class="f">Staff name<input id="kName" placeholder="e.g. Karim"></label><label class="f">Outlet<select id="kOut"><option value="any">Any outlet</option>${activeOutletsList().map(o => `<option>${esc(o)}</option>`).join('')}</select></label><label class="f">Phone note<input id="kDev" placeholder="e.g. Samsung A14"></label></div>
+   <div class="row" style="margin-top:8px"><button class="btn pri" data-act="keyAdd">Create key</button></div></div>
+  <div class="card sec"><h2>Staff entry file (WhatsApp mode)</h2><p class="muted" style="margin:0 0 8px">A small offline HTML file with only entry screens (no profit or buy cost). Send it to staff on WhatsApp.</p>
+   <label class="f">Your WhatsApp number for replies (e.g. 8801XXXXXXXXX)<input id="waNum" inputmode="tel" value="${esc(staffCfg().wa || '')}" placeholder="8801XXXXXXXXX"></label>
+   <div class="row" style="margin-top:8px"><button class="btn pri" data-act="dlFile">Download staff file</button><button class="btn danger" data-act="oldFiles">Stop old files</button><button class="btn" data-act="copyUpd">Copy daily update message</button></div></div>
+  <div class="card sec"><h2>Entries sent by WhatsApp</h2>
+   <label class="f" style="margin-bottom:8px">Choose a WhatsApp chat export (.txt)<input type="file" id="chatFile" accept=".txt,text/plain"></label>
+   <textarea id="pasteBox" rows="4" placeholder="Paste the staff message(s)"></textarea><div class="row" style="margin-top:8px"><button class="btn pri" data-act="impCode">Add entry</button></div></div>`;
+  v.onchange = async e => {
+    if (e.target.id === 'chatFile' && e.target.files[0]) { const f = e.target.files[0]; try { toast(await importCodes(await f.text())); } catch (err) { toast('Could not read that file'); } e.target.value = ''; return; }
+    if (e.target.id === 'waNum') { await setStaffCfg({ wa: e.target.value.replace(/\D/g, '') }); toast('Number saved'); }
+  };
+  v.onclick = async e => {
+    const asub = e.target.closest('[data-asub]'); if (asub) { S.adminSub = asub.dataset.asub; render(); return; }
+    const b = e.target.closest('[data-act]'); if (!b) return;
+    const a = b.dataset.act, id = b.dataset.id;
+    try {
+      if (a === 'dlFile') { await saveFile('CP-Five-Star-Staff-Entry.html', buildStaffFile(), 'text/html'); toast('Staff file saved.'); }
+      if (a === 'oldFiles') armDelete(b, async () => { const nv = (staffCfg().fileVer || 1) + 1; await setStaffCfg({ fileVer: nv, minVer: nv }); toast('Old files stopped.'); });
+      if (a === 'impCode') { const txt = $('#pasteBox').value || ''; if (!txt.trim()) { toast('Paste the message first'); return; } const m = await importCodes(txt); $('#pasteBox').value = ''; toast(m); render(); }
+      if (a === 'copyUpd') { const t = ownerUpdateText(); try { await navigator.clipboard.writeText(t); toast('Update copied.'); } catch (err) { $('#pasteBox').value = t; $('#pasteBox').select(); toast('Select & copy text'); } }
+      if (a === 'keyAdd') { const n = $('#kName').value.trim(); if (!n) { toast('Enter the staff name'); return; } await Store.save('settings', { id: 'key_' + newKey(), name: n, outlet: $('#kOut').value, device: $('#kDev').value.trim(), status: 'active', at: Date.now() }); toast('Key created'); render(); }
+      if (a === 'keyToggle') { const k = S.data.settings.find(x => x.id === id); if (k) { await Store.save('settings', { ...k, status: k.status === 'active' ? 'blocked' : 'active' }); render(); } }
+      if (a === 'keyDel') armDelete(b, async () => { await Store.remove('settings', id); toast('Key removed'); render(); });
+    } catch (err) { toast('Could not complete: ' + (err.message || 'error')); }
+  };
+}
+let TABS=[['dash','Home'],['pos','POS'],['sales','Sales'],['purchase','Buy'],['stock','Stock'],['outlook','Outlook'],['records','Records'],['setup','Setup'],['staff','Admin']];
 const $=(s,r=document)=>r.querySelector(s);
 const lsGet=(k,d)=>{try{const v=localStorage.getItem(k);return v==null?d:v}catch(e){return d}};
 const lsSet=(k,v)=>{try{localStorage.setItem(k,v);return true}catch(e){if(e&&(e.name==='QuotaExceededError'||e.code===22)){toast('Storage almost full! Download a backup and clear old edit history.')}return false}};
@@ -685,29 +1845,107 @@ if($('#themeBtn'))$('#themeBtn').addEventListener('click',()=>{
 });
 let toastT;function toast(m){const t=$('#toast');t.textContent=m;t.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>t.hidden=true,2600)}
 /* ---------------- state + store ---------------- */
-const S={tab:'dash',data:{products:[],drinks:[],supplies:[],sales:[],purchases:[],counts:[],settings:[],audit:[]},mode:'loading',db:null,sb:null,sbProfile:null,sbSub:null,sbProfiles:[],sbInbox:[],loaded:{},role:'admin',who:'Owner',me:null,staffReq:[],staffOk:[],inbox:{},inboxUn:{},st:null,
+const S={tab:'dash',data:{products:[],drinks:[],supplies:[],sales:[],purchases:[],counts:[],pos:[],settings:[],audit:[]},mode:'loading',db:null,sb:null,sbProfile:null,sbSub:null,sbProfiles:[],sbInbox:[],loaded:{},role:'admin',who:'Owner',me:null,staffReq:[],staffOk:[],inbox:{},inboxUn:{},st:null,syncQueue:[],syncBusy:false,adminSub:'staff',pos:null,
   dview:'over',stockDate:'',range:'all',from:'',to:'',grain:'day',metric:'sales',cat:'all',recTab:'sales',recSearch:'',recOutlet:'all',recMonth:'',dataset:'daily',
   outlet:lsGet('cpfs-outf','all'),sale:null,pur:null,count:null,editSale:null,editPur:null};
+try{const q=JSON.parse(lsGet('cpfs-sync-queue','[]'));if(Array.isArray(q))S.syncQueue=q}catch(e){}
+function saveSyncQueue(){lsSet('cpfs-sync-queue',JSON.stringify(S.syncQueue))}
+function isNetErr(err){const m=String((err&&err.message)||err||'');return !navigator.onLine||/failed to fetch|networkerror|load failed|fetch|timeout/i.test(m)}
+function applyLocalDoc(col,op,id,obj){
+  if(!S.data[col])S.data[col]=[];
+  if(op==='delete'){S.data[col]=S.data[col].filter(x=>x.id!==id)}
+  else{const a=S.data[col],i=a.findIndex(x=>x.id===id);i<0?a.push(obj):a[i]=obj}
+  Store.persist();
+}
+function activeOutletsList(){
+  const cfg=(S.data.settings||[]).find(x=>x.id==='outlets');
+  if(cfg&&Array.isArray(cfg.list)&&cfg.list.length)return cfg.list;
+  return OUTLETS;
+}
+function allowedOutletList(){
+  const all=activeOutletsList();
+  if(S.role==='staff'&&S.sbProfile)return allowedOutletsFor(S.sbProfile,all);
+  if(S.role==='staff'&&S.st&&S.st.ok&&S.st.ok.outlet&&S.st.ok.outlet!=='any')return [S.st.ok.outlet];
+  return all;
+}
+function defaultOutlet(){
+  const allowed=allowedOutletList();
+  const saved=lsGet('cpfs-outlet',allowed[0]||OUTLETS[0]);
+  return allowed.includes(saved)?saved:(allowed[0]||OUTLETS[0]);
+}
+async function flushSyncQueue(showToast){
+  if(S.syncBusy||!S.sb||!navigator.onLine||!S.syncQueue.length)return;
+  S.syncBusy=true;setPill();
+  const remaining=[];let okCount=0,failErr=null;
+  for(const op of S.syncQueue){
+    try{
+      if(op.op==='delete'){
+        const {error}=await S.sb.from('shop_docs').delete().eq('col',op.col).eq('id',op.id);
+        if(error)throw error;
+      }else{
+        const row=docToShopRow(op.col,op.obj,S.me&&S.me.id);
+        const {error}=await S.sb.from('shop_docs').upsert(row,{onConflict:'col,id'});
+        if(error)throw error;
+      }
+      okCount++;
+    }catch(err){
+      failErr=err;remaining.push(op);
+      if(isNetErr(err)){remaining.push(...S.syncQueue.slice(S.syncQueue.indexOf(op)+1));break}
+    }
+  }
+  S.syncQueue=remaining;saveSyncQueue();S.syncBusy=false;setPill();
+  if(okCount&&showToast)toast(`Synced ${okCount} offline item(s) to Cloud!`);
+  else if(failErr&&showToast)toast('Sync pending: '+(failErr.message||'offline'));
+  if(S.tab==='staff'||S.tab==='pos')softRender();
+}
+window.addEventListener('online',()=>{setPill();if(S.sb)flushSyncQueue(true)});
+window.addEventListener('offline',()=>{setPill();toast('You are offline — entries will queue and sync later.')});
 const Store={
   quiet:false,
   async _save(col,obj){
     if(S.mode==='supabase'&&S.sb){
-      const row=docToShopRow(col,obj,S.me&&S.me.id);
-      const {error}=await S.sb.from('shop_docs').upsert(row,{onConflict:'col,id'});
-      if(error)throw error;
-      const a=S.data[col],i=a.findIndex(x=>x.id===obj.id);i<0?a.push(obj):a[i]=obj;return;
+      applyLocalDoc(col,'upsert',obj.id,obj);
+      if(!navigator.onLine){
+        S.syncQueue=enqueueSyncOp(S.syncQueue,{col,id:obj.id,op:'upsert',obj});
+        saveSyncQueue();setPill();return;
+      }
+      try{
+        const row=docToShopRow(col,obj,S.me&&S.me.id);
+        const {error}=await S.sb.from('shop_docs').upsert(row,{onConflict:'col,id'});
+        if(error)throw error;
+      }catch(err){
+        if(isNetErr(err)){
+          S.syncQueue=enqueueSyncOp(S.syncQueue,{col,id:obj.id,op:'upsert',obj});
+          saveSyncQueue();setPill();return;
+        }
+        throw err;
+      }
+      return;
     }
     if(S.mode==='cloud'){await S.db.collection(col).doc(obj.id).set(JSON.parse(JSON.stringify(obj)));return}
-    const a=S.data[col],i=a.findIndex(x=>x.id===obj.id);i<0?a.push(obj):a[i]=obj;this.persist();
+    applyLocalDoc(col,'upsert',obj.id,obj);
   },
   async _remove(col,id){
     if(S.mode==='supabase'&&S.sb){
-      const {error}=await S.sb.from('shop_docs').delete().eq('col',col).eq('id',id);
-      if(error)throw error;
-      S.data[col]=S.data[col].filter(x=>x.id!==id);return;
+      applyLocalDoc(col,'delete',id,null);
+      if(!navigator.onLine){
+        S.syncQueue=enqueueSyncOp(S.syncQueue,{col,id,op:'delete',obj:null});
+        saveSyncQueue();setPill();return;
+      }
+      try{
+        const {error}=await S.sb.from('shop_docs').delete().eq('col',col).eq('id',id);
+        if(error)throw error;
+      }catch(err){
+        if(isNetErr(err)){
+          S.syncQueue=enqueueSyncOp(S.syncQueue,{col,id,op:'delete',obj:null});
+          saveSyncQueue();setPill();return;
+        }
+        throw err;
+      }
+      return;
     }
     if(S.mode==='cloud'){await S.db.collection(col).doc(id).delete();return}
-    S.data[col]=S.data[col].filter(x=>x.id!==id);this.persist();
+    applyLocalDoc(col,'delete',id,null);
   },
   async save(col,obj){
     const before=col==='audit'?null:((S.data[col]||[]).find(x=>x.id===obj.id)||null);
@@ -731,10 +1969,14 @@ const Store={
     toast('Sample menu loaded');
   }
 };
-function setPill(){const p=$('#syncPill');const m=S.mode;
-  const ok=m==='cloud'||m==='supabase'||m==='file';
-  const lbl=m==='supabase'?'Cloud synced · '+(S.role==='staff'?'Staff':'Owner'):m==='cloud'?'Shared across devices':m==='file'?'Staff file · sends by WhatsApp':m==='local'?'This device only':'Connecting…';
-  p.innerHTML='<i class="dot'+(ok?'':' off')+'"></i><span>'+lbl+'</span>'}
+function setPill(){const p=$('#syncPill');if(!p)return;const m=S.mode,q=(S.syncQueue||[]).length,off=!navigator.onLine;
+  const ok=(m==='cloud'||m==='supabase'||m==='file')&&!off&&!q;
+  const dotCls=off?'bad':ok?'':' off';
+  const lbl=S.syncBusy?`Syncing ${q}…`:off?(q?`Offline · ${q} queued`:'Offline mode'):q?`Pending sync (${q})`:m==='supabase'?'Cloud synced · '+(S.role==='staff'?'Staff':'Admin'):m==='cloud'?'Shared across devices':m==='file'?'Staff file · sends by WhatsApp':m==='local'?'This device only':'Connecting…';
+  p.innerHTML='<i class="dot '+dotCls+'"></i><span>'+lbl+'</span>';
+  p.style.cursor=q&&!off?'pointer':'default';
+  p.onclick=q&&!off?()=>flushSyncQueue(true):null;
+}
 function getCloudCfg(){
   if(lsGet('cpfs-cloud-off','')==='1')return null;
   try{const custom=JSON.parse(lsGet('cpfs-cloud-cfg','null'));if(custom&&custom.url&&custom.anonKey)return custom}catch(e){}
@@ -766,30 +2008,55 @@ async function attachSupabaseSession(session){
   if(pErr||!prof){S.sbProfile=null;startLocal();toast('Account found, waiting for Supabase schema/profile setup.');return}
   S.sbProfile=prof;S.who=prof.full_name||S.me.name||'User';
   if(prof.role==='owner'&&prof.active){
-    S.role='admin';S.mode='supabase';TABS=[['dash','Home'],['sales','Sales'],['purchase','Buy'],['stock','Stock'],['outlook','Outlook'],['records','Records'],['setup','Setup'],['staff','Staff']];
+    S.role='admin';S.mode='supabase';TABS=[['dash','Home'],['pos','POS'],['sales','Sales'],['purchase','Buy'],['stock','Stock'],['outlook','Outlook'],['records','Records'],['setup','Setup'],['staff','Admin']];
     await sbLoadOwnerData();
+    await flushSyncQueue(true);
     sbSubscribeOwner();
     setPill();render();
   }else{
-    S.role='staff';S.mode='supabase';TABS=[['s_home','Home'],['s_sales','Sales'],['s_purchase','Buy'],['s_stock','Stock'],['s_hist','History']];
-    if(!TABS.some(x=>x[0]===S.tab))S.tab='s_home';
-    S.st={uid:u.id,sb:true,ok:prof.active?{status:'active',name:prof.full_name||S.me.name,outlet:prof.outlet||'any'}:{status:'waiting'},req:prof.active?null:{name:prof.full_name||S.me.name,device:'Cloud account'},main:null,stock:null,stats:null,items:[],sale:null,pur:null};
+    S.role='staff';S.mode='supabase';
+    const tabs=[];
+    if(canAccessSection(prof,'dash'))tabs.push(['s_home','Home']);
+    if(canAccessSection(prof,'pos'))tabs.push(['pos','POS']);
+    if(canAccessSection(prof,'sales'))tabs.push(['s_sales','Sales']);
+    if(canAccessSection(prof,'purchase'))tabs.push(['s_purchase','Buy']);
+    if(canAccessSection(prof,'stock'))tabs.push(['s_stock','Stock']);
+    tabs.push(['s_hist','History']);
+    TABS=tabs;
+    if(!TABS.some(x=>x[0]===S.tab))S.tab=TABS[0][0];
+    S.st={uid:u.id,sb:true,ok:prof.active?{status:'active',name:prof.full_name||S.me.name,outlet:prof.outlet||'any',outlets:prof.outlets}:null,req:prof.active?null:{name:prof.full_name||S.me.name,device:'Cloud account'},main:null,stock:null,stats:null,items:[],sale:null,pur:null};
     COLS.forEach(c=>S.loaded[c]=true);
-    if(prof.active){await sbLoadStaffCatalog();await sbLoadStaffItems()}
+    if(prof.active){await sbLoadStaffCatalog();await sbLoadStaffPos();await sbLoadStaffItems();await flushSyncQueue(true)}
     setPill();render();
   }
 }
 async function sbLoadOwnerData(){
-  const [{data:rows,error:rErr},{data:profs},{data:subs}]=await Promise.all([
-    S.sb.from('shop_docs').select('col,id,data'),
-    S.sb.from('profiles').select('*').order('created_at',{ascending:true}),
-    S.sb.from('staff_submissions').select('*').order('created_at',{ascending:false}).limit(100)
-  ]);
-  if(rErr)throw rErr;
-  S.data=shopRowsToData(rows||[],COLS);
-  S.sbProfiles=profs||[];
-  S.sbInbox=subs||[];
+  try{
+    const [{data:rows,error:rErr},{data:profs},{data:subs}]=await Promise.all([
+      S.sb.from('shop_docs').select('col,id,data'),
+      S.sb.from('profiles').select('*').order('created_at',{ascending:true}),
+      S.sb.from('staff_submissions').select('*').order('created_at',{ascending:false}).limit(100)
+    ]);
+    if(rErr)throw rErr;
+    S.data=shopRowsToData(rows||[],COLS);
+    S.sbProfiles=profs||[];
+    S.sbInbox=subs||[];
+    Store.persist();
+  }catch(err){
+    if(isNetErr(err)){
+      let cached=null;try{cached=JSON.parse(lsGet('cpfs-v1','null'))}catch(e){}
+      if(cached)Object.assign(S.data,cached);
+      if(!Array.isArray(S.data.pos))S.data.pos=[];
+    }else throw err;
+  }
   COLS.forEach(c=>S.loaded[c]=true);
+}
+async function sbLoadStaffPos(){
+  try{
+    const {data:rows}=await S.sb.from('shop_docs').select('col,id,data').in('col',['pos','counts','settings']);
+    S.data.pos=[];S.data.counts=[];S.data.settings=[];
+    for(const r of rows||[]){if(S.data[r.col])S.data[r.col].push({...(r.data||{}),id:r.id})}
+  }catch(e){}
 }
 async function sbLoadStaffCatalog(){
   const {data:rows}=await S.sb.from('staff_catalog').select('col,id,item');
@@ -838,6 +2105,7 @@ async function sbPushLocalData(){
 function startLocal(){
   S.mode='local';let d=null;try{d=JSON.parse(lsGet('cpfs-v1','null'))}catch(e){}
   if(d)Object.assign(S.data,d);
+  if(!Array.isArray(S.data.pos))S.data.pos=[];
   COLS.forEach(c=>S.loaded[c]=true);setPill();render();
 }
 async function connect(){
@@ -871,8 +2139,9 @@ const getFees=()=>S.data.settings.find(x=>x.id==='fees')||{};
 const prod=id=>S.data.products.find(p=>p.id===id);
 const drk=id=>S.data.drinks.find(d=>d.id===id);
 const calcSale=s=>computeSale(s,S.data.drinks,getFees());
-const stockOf=(asOf,excl,outlet)=>computeStock(S.data,asOf,excl,outlet);
-const stockOfDrinks=(asOf,excl,outlet)=>computeDrinksStock(S.data,asOf,excl,outlet);
+const effectiveSales=()=>buildEffectiveSales(S.data.sales,S.data.pos,S.data.products,S.data.drinks);
+const stockOf=(asOf,excl,outlet)=>computeStock({...S.data,sales:effectiveSales()},asOf,excl,outlet);
+const stockOfDrinks=(asOf,excl,outlet)=>computeDrinksStock({...S.data,sales:effectiveSales()},asOf,excl,outlet);
 const productStats=sales=>computeProductStats(sales,S.data.products,S.data.drinks);
 const costModel=(sales,purs)=>computeCostModel(sales,purs,S.data.drinks,getFees());
 const channelStats=sales=>computeChannelStats(sales,S.data.drinks,getFees());
@@ -882,7 +2151,7 @@ const outItems=B=>computeOutItems(B);
 const project=(B,items,year,m0)=>projectMonth(B,items,year,m0,S.out);
 /* ---------------- range helpers ---------------- */
 function rangeDates(){
-  const all=S.data.sales.map(s=>s.date).sort();const last=all.length?all[all.length-1]:today();
+  const all=effectiveSales().map(s=>s.date).sort();const last=all.length?all[all.length-1]:today();
   let from='0000-00-00',to='9999-99-99';
   if(S.range==='custom'){from=S.from||from;to=S.to||to}
   else if(S.range!=='all'){
@@ -899,9 +2168,9 @@ $('#tabs').addEventListener('click',e=>{const b=e.target.closest('button');if(b)
 function go(t){S.tab=t;if(location.hash!=='#'+t)history.replaceState(null,'','#'+t);render();window.scrollTo(0,0)}
 function render(){
   drawTabs();const v=$('#view');
-  if(S.role==='staff'){renderStaff(v);return}
+  if(S.role==='staff'){if(S.tab==='pos'&&canAccessSection(S.sbProfile,'pos')){vPos(v);return}renderStaff(v);return}
   if(!ready()){v.innerHTML='<div class="empty">Loading your shop data…<div class="note">If this takes long, the shared database may be unavailable. The app will switch to this device after a few seconds.</div></div>';return}
-  const fn={dash:vDash,sales:vSales,purchase:vPurchase,stock:vStock,outlook:vOutlook,records:vRecords,setup:vSetup,staff:vStaff}[S.tab]||vDash;
+  const fn={dash:vDash,pos:vPos,sales:vSales,purchase:vPurchase,stock:vStock,outlook:vOutlook,records:vRecords,setup:vSetup,staff:vSuperAdmin}[S.tab]||vDash;
   fn(v);
 }
 window.addEventListener('hashchange',()=>{const t=location.hash.slice(1);if(TABS.some(x=>x[0]===t)&&t!==S.tab){S.tab=t;render()}});
@@ -946,7 +2215,7 @@ const kpi=(l,v,s)=>`<div class="card kpi"><div class="l">${l}</div><div class="v
 const byOutlet=x=>S.outlet==='all'||(x.outlet||OUTLETS[0])===S.outlet;
 /* ================= audit trail, staff access, staff app ================= */
 const cut=(o,n=2000)=>{let s='';try{s=JSON.stringify(o)}catch(e){}return s.length>n?s.slice(0,n)+'…':s};
-const COLNAME={sales:'sales report',purchases:'purchase',counts:'stock count',products:'product',drinks:'drink',supplies:'supply item',settings:'settings',staffok:'staff access',data:'data'};
+const COLNAME={sales:'sales report',purchases:'purchase',counts:'stock count',pos:'POS order',products:'product',drinks:'drink',supplies:'supply item',settings:'settings',staffok:'staff access',data:'data'};
 const ACTNAME={add:'Added',edit:'Edited',delete:'Deleted',import:'Imported staff',block:'Blocked',approve:'Approved',remove:'Removed',load:'Loaded'};
 const fmtAt=t=>new Date(t).toLocaleString('en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
 function auditLabel(col,o){
@@ -1448,9 +2717,17 @@ function countsTable(){
 
 function vDash(v){
   const R=rangeDates();
-  const sales=S.data.sales.filter(s=>inRange(s.date,R)&&byOutlet(s)),purs=S.data.purchases.filter(u=>inRange(u.date,R)&&byOutlet(u));
+  const effSales=effectiveSales();
+  const openPosAll=getOpenPosOrders(S.data.pos||[],S.data.sales||[],null,S.outlet);
+  const posConflicts=findPosConflicts(S.data.sales||[],S.data.pos||[]).filter(c=>S.outlet==='all'||c.outlet===S.outlet);
+  const sales=effSales.filter(s=>inRange(s.date,R)&&byOutlet(s)),purs=S.data.purchases.filter(u=>inRange(u.date,R)&&byOutlet(u));
   let html=seedBanner()+heroHtml()+rangeBar();
-  if(!sales.length&&!purs.length){v.innerHTML=html+'<div class="card empty">No sales in this period yet. Add the first one in the Sales tab.</div>';bindDash();return}
+  if(posConflicts.length){
+    html+=`<div class="draft-bar" style="border-color:var(--bad);background:var(--bad-soft)"><span><b>Action needed:</b> ${posConflicts.length} day(s) have both a manual Sales Report and open POS orders.</span><span class="sp"></span><button type="button" class="btn sm pri" data-act="goPosOrders">Open POS</button></div>`;
+  }else if(openPosAll.length){
+    html+=`<div class="draft-bar" style="background:var(--accent-soft);border-color:var(--accent)"><span><b>Live POS:</b> ${openPosAll.length} open POS order(s) are included in today's dashboard &amp; stock automatically (no double-counting).</span><span class="sp"></span><button type="button" class="btn sm pri" data-act="goPosOrders">Manage POS</button></div>`;
+  }
+  if(!sales.length&&!purs.length){v.innerHTML=html+'<div class="card empty">No sales in this period yet. Add one in <b>POS</b> or <b>Sales</b>.</div>';bindDash();return}
   const M=costModel(sales,purs),nd=M.days.length,ch=channelStats(sales);
   const toCollect=ch.filter(o=>o.ch.kind!=='transfer').reduce((a,o)=>a+o.due-o.col,0);
   const F=getFees(),feeSet=CHANNELS.some(c=>num(F[c.k])>0);
@@ -1528,7 +2805,8 @@ function vDash(v){
 }
 function bindDash(){
   const v=$('#view');
-  v.onclick=e=>{const b=e.target.closest('[data-range],[data-grain],[data-metric],[data-cat],[data-dv]');if(!b)return;
+  v.onclick=e=>{const b=e.target.closest('[data-range],[data-grain],[data-metric],[data-cat],[data-dv],[data-act="goPosOrders"]');if(!b)return;
+    if(b.dataset.act==='goPosOrders'){if(S.pos)S.pos.sub='orders';go('pos');return}
     if(b.dataset.range){S.range=b.dataset.range}if(b.dataset.grain)S.grain=b.dataset.grain;if(b.dataset.metric)S.metric=b.dataset.metric;if(b.dataset.cat)S.cat=b.dataset.cat;if(b.dataset.dv)S.dview=b.dataset.dv;render()};
   v.onchange=e=>{if(e.target.id==='oFilter'){S.outlet=e.target.value;try{localStorage.setItem('cpfs-outf',S.outlet)}catch(x){}render()}if(e.target.id==='rFrom'){S.from=e.target.value;render()}if(e.target.id==='rTo'){S.to=e.target.value;render()}};
 }
@@ -1589,7 +2867,9 @@ function vSales(v){
   const old=editing?S.data.sales.find(x=>x.id===d.id):null;
   if(old)for(const[id,l]of Object.entries(old.lines||{}))if(id in base)base[id]+=num(l.pk)*safePpk(l.ppk)+num(l.pc);
   S.stBase=base;
-  v.innerHTML=seedBanner()+(restored?'<div class="draft-bar"><span>Unsaved draft restored automatically.</span><span class="sp"></span><button type="button" class="btn sm" data-act="discardSaleDraft">Discard draft</button></div>':'')+`<form id="salesForm" autocomplete="off" onsubmit="return false">
+  const openPosDay=getOpenPosOrders(S.data.pos||[],S.data.sales||[],d.date,d.outlet);
+  const posBanner=openPosDay.length&&!editing?`<div class="draft-bar" style="background:var(--accent-soft);border-color:var(--accent)"><span><b>${openPosDay.length} open POS order(s)</b> exist for ${esc(d.outlet)} on ${esc(d.date)}. Close POS into this report instead of typing twice!</span><span class="sp"></span><button type="button" class="btn sm pri" data-act="closePosIntoSales">Close POS → Sales</button></div>`:'';
+  v.innerHTML=seedBanner()+posBanner+(restored?'<div class="draft-bar"><span>Unsaved draft restored automatically.</span><span class="sp"></span><button type="button" class="btn sm" data-act="discardSaleDraft">Discard draft</button></div>':'')+`<form id="salesForm" autocomplete="off" onsubmit="return false">
   <div class="row" style="margin-bottom:10px"><h2>${editing?'Edit daily sales report':'Daily sales report'}</h2><span class="sp"></span>${editing?'<button type="button" class="btn sm" data-act="cancelSale">Cancel edit</button>':''}</div>
   <div class="hstats" id="hStats"></div>
   <div class="card"><div class="fgrid"><label class="f">Outlet name<select id="sOutlet">${OUTLETS.map(o=>`<option ${d.outlet===o?'selected':''}>${o}</option>`).join('')}</select></label><label class="f">Sales date<input type="date" id="sDate" value="${d.date}"></label><label class="f">Staff name<input id="sStaff" value="${esc(d.staff)}" placeholder="Who is entering?"></label></div>
@@ -1618,6 +2898,7 @@ function vSales(v){
     else if(t.id==='sOutlet'){d.outlet=t.value;lsSet('cpfs-outlet',t.value);dupCheck()}else if(t.id==='sDate'){d.date=t.value;dupCheck()}else if(t.id==='sStaff')d.staff=t.value;else if(t.id==='sNote')d.note=t.value;
     saveOwnerDraft('sale',d);sumSale()};
   v.onclick=async e=>{const b=e.target.closest('[data-act]');if(!b)return;
+    if(b.dataset.act==='closePosIntoSales'){await closePosForDay(d.date,d.outlet);return}
     if(b.dataset.act==='saveSale')await saveSale();
     if(b.dataset.act==='discardSaleDraft'){clearOwnerDraft('sale');S.sale=null;render()}
     if(b.dataset.act==='cancelSale'){S.sale=null;render()}};
@@ -1768,7 +3049,7 @@ function loadOut(){try{const o=JSON.parse(lsGet('cpfs-out','null'));if(o)return{
 S.out=loadOut();
 const saveOut=()=>lsSet('cpfs-out',JSON.stringify(S.out));
 function baseline(){
-  const fs=S.data.sales.filter(byOutlet);
+  const fs=effectiveSales().filter(byOutlet);
   const dates=[...new Set(fs.map(s=>s.date))].sort();
   if(!dates.length)return null;
   const use=S.out.base==='all'?dates:dates.slice(-30);
@@ -1782,7 +3063,7 @@ function vOutlook(v){
   if(!B){v.innerHTML=seedBanner()+'<div class="card empty">Add some daily sales reports first. The outlook is built from your recent sales and costs.</div>';return}
   const items=outItems(B),now=new Date(),y=now.getFullYear(),m=now.getMonth();
   const cur=project(B,items,y,m),nx=project(B,items,y,m+1);
-  const ym=iso(now).slice(0,7),recorded=S.data.sales.filter(s=>byOutlet(s)&&s.date.slice(0,7)===ym);
+  const ym=iso(now).slice(0,7),recorded=effectiveSales().filter(s=>byOutlet(s)&&s.date.slice(0,7)===ym);
   const rec=recorded.length?costModel(recorded,S.data.purchases.filter(u=>byOutlet(u)&&u.date.slice(0,7)===ym)):null;
   const F=getFees(),feeSet=CHANNELS.some(c=>num(F[c.k])>0);
   const card=p=>`<div class="card"><h3>${p.label}</h3><div class="note" style="margin:0 0 8px">${p.days} days</div>

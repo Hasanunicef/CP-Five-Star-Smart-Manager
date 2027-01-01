@@ -15,15 +15,16 @@ Developed by **Md. Hasan Miah**.
 
 | Area | Features |
 |---|---|
+| POS | Mobile-first **Point of Sale** with tap-to-add grid, live stock badges, `+1 Pack`, discount, Cash/bKash/BRAC QR/Card/Foodpanda/Foodi/Due payments, change calculator, printable/WhatsApp receipts, Today's Orders (void), and **1-click Close POS → Daily Sales** (zero double-counting) |
 | Sales | Daily sales per outlet (Beach Cafe 1 to 10), CP products and drinks, daily costs, cash check (`0` cash supported), dues, Foodpanda/Foodi/bKash/BRAC QR/POS amounts |
 | Purchase | CP products (with `ppk` snapshots), bags/sauces/supplies, and drinks with live totals and auto-rate updates |
 | Stock | Outlet-aware remaining stock for CP products and drinks, reorder alerts, total bought and sold, value at buy and sell rate, atomic stock counts with edit/delete |
 | Dashboard | Sales trend, total cost, net profit after all costs and fees, best sellers, channel analysis, cost analysis, multi-outlet owner settlement (received vs due) |
 | Outlook | Current/next-month estimate, growth %, cost reduction plan, and actionable insights |
 | Records | Edit or delete entries, search and outlet/month filters, formula-safe CSV export, JSON backup & restore, capped edit history |
-| Staff | Separate offline staff entry file: no profit shown, no editing, cryptographic access keys you can block, duplicate-safe WhatsApp import |
+| Admin | **Super Admin Panel** with granular per-staff section access, multi-outlet access, role promotion, active outlets manager, offline sync queue inspector, plus offline WhatsApp staff keys |
 | Cloud Sync | Optional free-tier **Supabase** backend with Email/Password auth, Owner vs Staff Postgres RLS, real-time multi-device sync, and one-click local-to-cloud migration |
-| Experience | Installable PWA (offline cache), Light/Dark/Auto theme toggle, owner draft auto-save, `Noto Sans Bengali` typography |
+| Experience | Installable PWA (offline cache + automatic **Offline Sync Queue**), Light/Dark/Auto theme toggle, owner draft auto-save, `Noto Sans Bengali` typography |
 
 ## Run It
 

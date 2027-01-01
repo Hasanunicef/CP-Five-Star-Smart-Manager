@@ -2,9 +2,12 @@ import { SEED } from './data/seed.js';
 import { CASHF, CHANNELS, COLS, DAYS, DEFSUP, EXP, MAX_AUDIT, OUTLETS } from './data/constants.js';
 import { bucket, bucketLabel, csvCell, dlong, esc, fmtLocalDT, fromB64, inRange, iso, money, niceStep, num, packs, pct, pd, safePpk, short, toB64, today, uid } from './lib/utils.js';
 import { calcPur, computeChannelStats, computeCostModel, computeCostSections, computeDrinksStock, computeOutItems, computeOwnerModel, computeProductStats, computeSale, computeStock, projectMonth } from './lib/calc.js';
+import { allowedOutletsFor, buildEffectiveSales, canAccessSection, enqueueSyncOp, findPosConflicts, getOpenPosOrders } from './lib/pos.js';
 import { buildMigrationRows, DEFAULT_CLOUD_CONFIG, docToShopRow, shopRowsToData, validateSupabaseConfig } from './lib/cloud.js';
+import { closePosForDay, vPos } from './views/pos.js';
+import { vSuperAdmin } from './views/admin.js';
 
-let TABS=[['dash','Home'],['sales','Sales'],['purchase','Buy'],['stock','Stock'],['outlook','Outlook'],['records','Records'],['setup','Setup'],['staff','Staff']];
+let TABS=[['dash','Home'],['pos','POS'],['sales','Sales'],['purchase','Buy'],['stock','Stock'],['outlook','Outlook'],['records','Records'],['setup','Setup'],['staff','Admin']];
 const $=(s,r=document)=>r.querySelector(s);
 const lsGet=(k,d)=>{try{const v=localStorage.getItem(k);return v==null?d:v}catch(e){return d}};
 const lsSet=(k,v)=>{try{localStorage.setItem(k,v);return true}catch(e){if(e&&(e.name==='QuotaExceededError'||e.code===22)){toast('Storage almost full! Download a backup and clear old edit history.')}return false}};
@@ -26,29 +29,107 @@ if($('#themeBtn'))$('#themeBtn').addEventListener('click',()=>{
 });
 let toastT;function toast(m){const t=$('#toast');t.textContent=m;t.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>t.hidden=true,2600)}
 /* ---------------- state + store ---------------- */
-const S={tab:'dash',data:{products:[],drinks:[],supplies:[],sales:[],purchases:[],counts:[],settings:[],audit:[]},mode:'loading',db:null,sb:null,sbProfile:null,sbSub:null,sbProfiles:[],sbInbox:[],loaded:{},role:'admin',who:'Owner',me:null,staffReq:[],staffOk:[],inbox:{},inboxUn:{},st:null,
+const S={tab:'dash',data:{products:[],drinks:[],supplies:[],sales:[],purchases:[],counts:[],pos:[],settings:[],audit:[]},mode:'loading',db:null,sb:null,sbProfile:null,sbSub:null,sbProfiles:[],sbInbox:[],loaded:{},role:'admin',who:'Owner',me:null,staffReq:[],staffOk:[],inbox:{},inboxUn:{},st:null,syncQueue:[],syncBusy:false,adminSub:'staff',pos:null,
   dview:'over',stockDate:'',range:'all',from:'',to:'',grain:'day',metric:'sales',cat:'all',recTab:'sales',recSearch:'',recOutlet:'all',recMonth:'',dataset:'daily',
   outlet:lsGet('cpfs-outf','all'),sale:null,pur:null,count:null,editSale:null,editPur:null};
+try{const q=JSON.parse(lsGet('cpfs-sync-queue','[]'));if(Array.isArray(q))S.syncQueue=q}catch(e){}
+function saveSyncQueue(){lsSet('cpfs-sync-queue',JSON.stringify(S.syncQueue))}
+function isNetErr(err){const m=String((err&&err.message)||err||'');return !navigator.onLine||/failed to fetch|networkerror|load failed|fetch|timeout/i.test(m)}
+function applyLocalDoc(col,op,id,obj){
+  if(!S.data[col])S.data[col]=[];
+  if(op==='delete'){S.data[col]=S.data[col].filter(x=>x.id!==id)}
+  else{const a=S.data[col],i=a.findIndex(x=>x.id===id);i<0?a.push(obj):a[i]=obj}
+  Store.persist();
+}
+function activeOutletsList(){
+  const cfg=(S.data.settings||[]).find(x=>x.id==='outlets');
+  if(cfg&&Array.isArray(cfg.list)&&cfg.list.length)return cfg.list;
+  return OUTLETS;
+}
+function allowedOutletList(){
+  const all=activeOutletsList();
+  if(S.role==='staff'&&S.sbProfile)return allowedOutletsFor(S.sbProfile,all);
+  if(S.role==='staff'&&S.st&&S.st.ok&&S.st.ok.outlet&&S.st.ok.outlet!=='any')return [S.st.ok.outlet];
+  return all;
+}
+function defaultOutlet(){
+  const allowed=allowedOutletList();
+  const saved=lsGet('cpfs-outlet',allowed[0]||OUTLETS[0]);
+  return allowed.includes(saved)?saved:(allowed[0]||OUTLETS[0]);
+}
+async function flushSyncQueue(showToast){
+  if(S.syncBusy||!S.sb||!navigator.onLine||!S.syncQueue.length)return;
+  S.syncBusy=true;setPill();
+  const remaining=[];let okCount=0,failErr=null;
+  for(const op of S.syncQueue){
+    try{
+      if(op.op==='delete'){
+        const {error}=await S.sb.from('shop_docs').delete().eq('col',op.col).eq('id',op.id);
+        if(error)throw error;
+      }else{
+        const row=docToShopRow(op.col,op.obj,S.me&&S.me.id);
+        const {error}=await S.sb.from('shop_docs').upsert(row,{onConflict:'col,id'});
+        if(error)throw error;
+      }
+      okCount++;
+    }catch(err){
+      failErr=err;remaining.push(op);
+      if(isNetErr(err)){remaining.push(...S.syncQueue.slice(S.syncQueue.indexOf(op)+1));break}
+    }
+  }
+  S.syncQueue=remaining;saveSyncQueue();S.syncBusy=false;setPill();
+  if(okCount&&showToast)toast(`Synced ${okCount} offline item(s) to Cloud!`);
+  else if(failErr&&showToast)toast('Sync pending: '+(failErr.message||'offline'));
+  if(S.tab==='staff'||S.tab==='pos')softRender();
+}
+window.addEventListener('online',()=>{setPill();if(S.sb)flushSyncQueue(true)});
+window.addEventListener('offline',()=>{setPill();toast('You are offline — entries will queue and sync later.')});
 const Store={
   quiet:false,
   async _save(col,obj){
     if(S.mode==='supabase'&&S.sb){
-      const row=docToShopRow(col,obj,S.me&&S.me.id);
-      const {error}=await S.sb.from('shop_docs').upsert(row,{onConflict:'col,id'});
-      if(error)throw error;
-      const a=S.data[col],i=a.findIndex(x=>x.id===obj.id);i<0?a.push(obj):a[i]=obj;return;
+      applyLocalDoc(col,'upsert',obj.id,obj);
+      if(!navigator.onLine){
+        S.syncQueue=enqueueSyncOp(S.syncQueue,{col,id:obj.id,op:'upsert',obj});
+        saveSyncQueue();setPill();return;
+      }
+      try{
+        const row=docToShopRow(col,obj,S.me&&S.me.id);
+        const {error}=await S.sb.from('shop_docs').upsert(row,{onConflict:'col,id'});
+        if(error)throw error;
+      }catch(err){
+        if(isNetErr(err)){
+          S.syncQueue=enqueueSyncOp(S.syncQueue,{col,id:obj.id,op:'upsert',obj});
+          saveSyncQueue();setPill();return;
+        }
+        throw err;
+      }
+      return;
     }
     if(S.mode==='cloud'){await S.db.collection(col).doc(obj.id).set(JSON.parse(JSON.stringify(obj)));return}
-    const a=S.data[col],i=a.findIndex(x=>x.id===obj.id);i<0?a.push(obj):a[i]=obj;this.persist();
+    applyLocalDoc(col,'upsert',obj.id,obj);
   },
   async _remove(col,id){
     if(S.mode==='supabase'&&S.sb){
-      const {error}=await S.sb.from('shop_docs').delete().eq('col',col).eq('id',id);
-      if(error)throw error;
-      S.data[col]=S.data[col].filter(x=>x.id!==id);return;
+      applyLocalDoc(col,'delete',id,null);
+      if(!navigator.onLine){
+        S.syncQueue=enqueueSyncOp(S.syncQueue,{col,id,op:'delete',obj:null});
+        saveSyncQueue();setPill();return;
+      }
+      try{
+        const {error}=await S.sb.from('shop_docs').delete().eq('col',col).eq('id',id);
+        if(error)throw error;
+      }catch(err){
+        if(isNetErr(err)){
+          S.syncQueue=enqueueSyncOp(S.syncQueue,{col,id,op:'delete',obj:null});
+          saveSyncQueue();setPill();return;
+        }
+        throw err;
+      }
+      return;
     }
     if(S.mode==='cloud'){await S.db.collection(col).doc(id).delete();return}
-    S.data[col]=S.data[col].filter(x=>x.id!==id);this.persist();
+    applyLocalDoc(col,'delete',id,null);
   },
   async save(col,obj){
     const before=col==='audit'?null:((S.data[col]||[]).find(x=>x.id===obj.id)||null);
@@ -72,10 +153,14 @@ const Store={
     toast('Sample menu loaded');
   }
 };
-function setPill(){const p=$('#syncPill');const m=S.mode;
-  const ok=m==='cloud'||m==='supabase'||m==='file';
-  const lbl=m==='supabase'?'Cloud synced · '+(S.role==='staff'?'Staff':'Owner'):m==='cloud'?'Shared across devices':m==='file'?'Staff file · sends by WhatsApp':m==='local'?'This device only':'Connecting…';
-  p.innerHTML='<i class="dot'+(ok?'':' off')+'"></i><span>'+lbl+'</span>'}
+function setPill(){const p=$('#syncPill');if(!p)return;const m=S.mode,q=(S.syncQueue||[]).length,off=!navigator.onLine;
+  const ok=(m==='cloud'||m==='supabase'||m==='file')&&!off&&!q;
+  const dotCls=off?'bad':ok?'':' off';
+  const lbl=S.syncBusy?`Syncing ${q}…`:off?(q?`Offline · ${q} queued`:'Offline mode'):q?`Pending sync (${q})`:m==='supabase'?'Cloud synced · '+(S.role==='staff'?'Staff':'Admin'):m==='cloud'?'Shared across devices':m==='file'?'Staff file · sends by WhatsApp':m==='local'?'This device only':'Connecting…';
+  p.innerHTML='<i class="dot '+dotCls+'"></i><span>'+lbl+'</span>';
+  p.style.cursor=q&&!off?'pointer':'default';
+  p.onclick=q&&!off?()=>flushSyncQueue(true):null;
+}
 function getCloudCfg(){
   if(lsGet('cpfs-cloud-off','')==='1')return null;
   try{const custom=JSON.parse(lsGet('cpfs-cloud-cfg','null'));if(custom&&custom.url&&custom.anonKey)return custom}catch(e){}
@@ -107,30 +192,55 @@ async function attachSupabaseSession(session){
   if(pErr||!prof){S.sbProfile=null;startLocal();toast('Account found, waiting for Supabase schema/profile setup.');return}
   S.sbProfile=prof;S.who=prof.full_name||S.me.name||'User';
   if(prof.role==='owner'&&prof.active){
-    S.role='admin';S.mode='supabase';TABS=[['dash','Home'],['sales','Sales'],['purchase','Buy'],['stock','Stock'],['outlook','Outlook'],['records','Records'],['setup','Setup'],['staff','Staff']];
+    S.role='admin';S.mode='supabase';TABS=[['dash','Home'],['pos','POS'],['sales','Sales'],['purchase','Buy'],['stock','Stock'],['outlook','Outlook'],['records','Records'],['setup','Setup'],['staff','Admin']];
     await sbLoadOwnerData();
+    await flushSyncQueue(true);
     sbSubscribeOwner();
     setPill();render();
   }else{
-    S.role='staff';S.mode='supabase';TABS=[['s_home','Home'],['s_sales','Sales'],['s_purchase','Buy'],['s_stock','Stock'],['s_hist','History']];
-    if(!TABS.some(x=>x[0]===S.tab))S.tab='s_home';
-    S.st={uid:u.id,sb:true,ok:prof.active?{status:'active',name:prof.full_name||S.me.name,outlet:prof.outlet||'any'}:{status:'waiting'},req:prof.active?null:{name:prof.full_name||S.me.name,device:'Cloud account'},main:null,stock:null,stats:null,items:[],sale:null,pur:null};
+    S.role='staff';S.mode='supabase';
+    const tabs=[];
+    if(canAccessSection(prof,'dash'))tabs.push(['s_home','Home']);
+    if(canAccessSection(prof,'pos'))tabs.push(['pos','POS']);
+    if(canAccessSection(prof,'sales'))tabs.push(['s_sales','Sales']);
+    if(canAccessSection(prof,'purchase'))tabs.push(['s_purchase','Buy']);
+    if(canAccessSection(prof,'stock'))tabs.push(['s_stock','Stock']);
+    tabs.push(['s_hist','History']);
+    TABS=tabs;
+    if(!TABS.some(x=>x[0]===S.tab))S.tab=TABS[0][0];
+    S.st={uid:u.id,sb:true,ok:prof.active?{status:'active',name:prof.full_name||S.me.name,outlet:prof.outlet||'any',outlets:prof.outlets}:null,req:prof.active?null:{name:prof.full_name||S.me.name,device:'Cloud account'},main:null,stock:null,stats:null,items:[],sale:null,pur:null};
     COLS.forEach(c=>S.loaded[c]=true);
-    if(prof.active){await sbLoadStaffCatalog();await sbLoadStaffItems()}
+    if(prof.active){await sbLoadStaffCatalog();await sbLoadStaffPos();await sbLoadStaffItems();await flushSyncQueue(true)}
     setPill();render();
   }
 }
 async function sbLoadOwnerData(){
-  const [{data:rows,error:rErr},{data:profs},{data:subs}]=await Promise.all([
-    S.sb.from('shop_docs').select('col,id,data'),
-    S.sb.from('profiles').select('*').order('created_at',{ascending:true}),
-    S.sb.from('staff_submissions').select('*').order('created_at',{ascending:false}).limit(100)
-  ]);
-  if(rErr)throw rErr;
-  S.data=shopRowsToData(rows||[],COLS);
-  S.sbProfiles=profs||[];
-  S.sbInbox=subs||[];
+  try{
+    const [{data:rows,error:rErr},{data:profs},{data:subs}]=await Promise.all([
+      S.sb.from('shop_docs').select('col,id,data'),
+      S.sb.from('profiles').select('*').order('created_at',{ascending:true}),
+      S.sb.from('staff_submissions').select('*').order('created_at',{ascending:false}).limit(100)
+    ]);
+    if(rErr)throw rErr;
+    S.data=shopRowsToData(rows||[],COLS);
+    S.sbProfiles=profs||[];
+    S.sbInbox=subs||[];
+    Store.persist();
+  }catch(err){
+    if(isNetErr(err)){
+      let cached=null;try{cached=JSON.parse(lsGet('cpfs-v1','null'))}catch(e){}
+      if(cached)Object.assign(S.data,cached);
+      if(!Array.isArray(S.data.pos))S.data.pos=[];
+    }else throw err;
+  }
   COLS.forEach(c=>S.loaded[c]=true);
+}
+async function sbLoadStaffPos(){
+  try{
+    const {data:rows}=await S.sb.from('shop_docs').select('col,id,data').in('col',['pos','counts','settings']);
+    S.data.pos=[];S.data.counts=[];S.data.settings=[];
+    for(const r of rows||[]){if(S.data[r.col])S.data[r.col].push({...(r.data||{}),id:r.id})}
+  }catch(e){}
 }
 async function sbLoadStaffCatalog(){
   const {data:rows}=await S.sb.from('staff_catalog').select('col,id,item');
@@ -179,6 +289,7 @@ async function sbPushLocalData(){
 function startLocal(){
   S.mode='local';let d=null;try{d=JSON.parse(lsGet('cpfs-v1','null'))}catch(e){}
   if(d)Object.assign(S.data,d);
+  if(!Array.isArray(S.data.pos))S.data.pos=[];
   COLS.forEach(c=>S.loaded[c]=true);setPill();render();
 }
 async function connect(){
@@ -212,8 +323,9 @@ const getFees=()=>S.data.settings.find(x=>x.id==='fees')||{};
 const prod=id=>S.data.products.find(p=>p.id===id);
 const drk=id=>S.data.drinks.find(d=>d.id===id);
 const calcSale=s=>computeSale(s,S.data.drinks,getFees());
-const stockOf=(asOf,excl,outlet)=>computeStock(S.data,asOf,excl,outlet);
-const stockOfDrinks=(asOf,excl,outlet)=>computeDrinksStock(S.data,asOf,excl,outlet);
+const effectiveSales=()=>buildEffectiveSales(S.data.sales,S.data.pos,S.data.products,S.data.drinks);
+const stockOf=(asOf,excl,outlet)=>computeStock({...S.data,sales:effectiveSales()},asOf,excl,outlet);
+const stockOfDrinks=(asOf,excl,outlet)=>computeDrinksStock({...S.data,sales:effectiveSales()},asOf,excl,outlet);
 const productStats=sales=>computeProductStats(sales,S.data.products,S.data.drinks);
 const costModel=(sales,purs)=>computeCostModel(sales,purs,S.data.drinks,getFees());
 const channelStats=sales=>computeChannelStats(sales,S.data.drinks,getFees());
@@ -223,7 +335,7 @@ const outItems=B=>computeOutItems(B);
 const project=(B,items,year,m0)=>projectMonth(B,items,year,m0,S.out);
 /* ---------------- range helpers ---------------- */
 function rangeDates(){
-  const all=S.data.sales.map(s=>s.date).sort();const last=all.length?all[all.length-1]:today();
+  const all=effectiveSales().map(s=>s.date).sort();const last=all.length?all[all.length-1]:today();
   let from='0000-00-00',to='9999-99-99';
   if(S.range==='custom'){from=S.from||from;to=S.to||to}
   else if(S.range!=='all'){
@@ -240,9 +352,9 @@ $('#tabs').addEventListener('click',e=>{const b=e.target.closest('button');if(b)
 function go(t){S.tab=t;if(location.hash!=='#'+t)history.replaceState(null,'','#'+t);render();window.scrollTo(0,0)}
 function render(){
   drawTabs();const v=$('#view');
-  if(S.role==='staff'){renderStaff(v);return}
+  if(S.role==='staff'){if(S.tab==='pos'&&canAccessSection(S.sbProfile,'pos')){vPos(v);return}renderStaff(v);return}
   if(!ready()){v.innerHTML='<div class="empty">Loading your shop data…<div class="note">If this takes long, the shared database may be unavailable. The app will switch to this device after a few seconds.</div></div>';return}
-  const fn={dash:vDash,sales:vSales,purchase:vPurchase,stock:vStock,outlook:vOutlook,records:vRecords,setup:vSetup,staff:vStaff}[S.tab]||vDash;
+  const fn={dash:vDash,pos:vPos,sales:vSales,purchase:vPurchase,stock:vStock,outlook:vOutlook,records:vRecords,setup:vSetup,staff:vSuperAdmin}[S.tab]||vDash;
   fn(v);
 }
 window.addEventListener('hashchange',()=>{const t=location.hash.slice(1);if(TABS.some(x=>x[0]===t)&&t!==S.tab){S.tab=t;render()}});
@@ -287,7 +399,7 @@ const kpi=(l,v,s)=>`<div class="card kpi"><div class="l">${l}</div><div class="v
 const byOutlet=x=>S.outlet==='all'||(x.outlet||OUTLETS[0])===S.outlet;
 /* ================= audit trail, staff access, staff app ================= */
 const cut=(o,n=2000)=>{let s='';try{s=JSON.stringify(o)}catch(e){}return s.length>n?s.slice(0,n)+'…':s};
-const COLNAME={sales:'sales report',purchases:'purchase',counts:'stock count',products:'product',drinks:'drink',supplies:'supply item',settings:'settings',staffok:'staff access',data:'data'};
+const COLNAME={sales:'sales report',purchases:'purchase',counts:'stock count',pos:'POS order',products:'product',drinks:'drink',supplies:'supply item',settings:'settings',staffok:'staff access',data:'data'};
 const ACTNAME={add:'Added',edit:'Edited',delete:'Deleted',import:'Imported staff',block:'Blocked',approve:'Approved',remove:'Removed',load:'Loaded'};
 const fmtAt=t=>new Date(t).toLocaleString('en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
 function auditLabel(col,o){
@@ -789,9 +901,17 @@ function countsTable(){
 
 function vDash(v){
   const R=rangeDates();
-  const sales=S.data.sales.filter(s=>inRange(s.date,R)&&byOutlet(s)),purs=S.data.purchases.filter(u=>inRange(u.date,R)&&byOutlet(u));
+  const effSales=effectiveSales();
+  const openPosAll=getOpenPosOrders(S.data.pos||[],S.data.sales||[],null,S.outlet);
+  const posConflicts=findPosConflicts(S.data.sales||[],S.data.pos||[]).filter(c=>S.outlet==='all'||c.outlet===S.outlet);
+  const sales=effSales.filter(s=>inRange(s.date,R)&&byOutlet(s)),purs=S.data.purchases.filter(u=>inRange(u.date,R)&&byOutlet(u));
   let html=seedBanner()+heroHtml()+rangeBar();
-  if(!sales.length&&!purs.length){v.innerHTML=html+'<div class="card empty">No sales in this period yet. Add the first one in the Sales tab.</div>';bindDash();return}
+  if(posConflicts.length){
+    html+=`<div class="draft-bar" style="border-color:var(--bad);background:var(--bad-soft)"><span><b>Action needed:</b> ${posConflicts.length} day(s) have both a manual Sales Report and open POS orders.</span><span class="sp"></span><button type="button" class="btn sm pri" data-act="goPosOrders">Open POS</button></div>`;
+  }else if(openPosAll.length){
+    html+=`<div class="draft-bar" style="background:var(--accent-soft);border-color:var(--accent)"><span><b>Live POS:</b> ${openPosAll.length} open POS order(s) are included in today's dashboard &amp; stock automatically (no double-counting).</span><span class="sp"></span><button type="button" class="btn sm pri" data-act="goPosOrders">Manage POS</button></div>`;
+  }
+  if(!sales.length&&!purs.length){v.innerHTML=html+'<div class="card empty">No sales in this period yet. Add one in <b>POS</b> or <b>Sales</b>.</div>';bindDash();return}
   const M=costModel(sales,purs),nd=M.days.length,ch=channelStats(sales);
   const toCollect=ch.filter(o=>o.ch.kind!=='transfer').reduce((a,o)=>a+o.due-o.col,0);
   const F=getFees(),feeSet=CHANNELS.some(c=>num(F[c.k])>0);
@@ -869,7 +989,8 @@ function vDash(v){
 }
 function bindDash(){
   const v=$('#view');
-  v.onclick=e=>{const b=e.target.closest('[data-range],[data-grain],[data-metric],[data-cat],[data-dv]');if(!b)return;
+  v.onclick=e=>{const b=e.target.closest('[data-range],[data-grain],[data-metric],[data-cat],[data-dv],[data-act="goPosOrders"]');if(!b)return;
+    if(b.dataset.act==='goPosOrders'){if(S.pos)S.pos.sub='orders';go('pos');return}
     if(b.dataset.range){S.range=b.dataset.range}if(b.dataset.grain)S.grain=b.dataset.grain;if(b.dataset.metric)S.metric=b.dataset.metric;if(b.dataset.cat)S.cat=b.dataset.cat;if(b.dataset.dv)S.dview=b.dataset.dv;render()};
   v.onchange=e=>{if(e.target.id==='oFilter'){S.outlet=e.target.value;try{localStorage.setItem('cpfs-outf',S.outlet)}catch(x){}render()}if(e.target.id==='rFrom'){S.from=e.target.value;render()}if(e.target.id==='rTo'){S.to=e.target.value;render()}};
 }
@@ -930,7 +1051,9 @@ function vSales(v){
   const old=editing?S.data.sales.find(x=>x.id===d.id):null;
   if(old)for(const[id,l]of Object.entries(old.lines||{}))if(id in base)base[id]+=num(l.pk)*safePpk(l.ppk)+num(l.pc);
   S.stBase=base;
-  v.innerHTML=seedBanner()+(restored?'<div class="draft-bar"><span>Unsaved draft restored automatically.</span><span class="sp"></span><button type="button" class="btn sm" data-act="discardSaleDraft">Discard draft</button></div>':'')+`<form id="salesForm" autocomplete="off" onsubmit="return false">
+  const openPosDay=getOpenPosOrders(S.data.pos||[],S.data.sales||[],d.date,d.outlet);
+  const posBanner=openPosDay.length&&!editing?`<div class="draft-bar" style="background:var(--accent-soft);border-color:var(--accent)"><span><b>${openPosDay.length} open POS order(s)</b> exist for ${esc(d.outlet)} on ${esc(d.date)}. Close POS into this report instead of typing twice!</span><span class="sp"></span><button type="button" class="btn sm pri" data-act="closePosIntoSales">Close POS → Sales</button></div>`:'';
+  v.innerHTML=seedBanner()+posBanner+(restored?'<div class="draft-bar"><span>Unsaved draft restored automatically.</span><span class="sp"></span><button type="button" class="btn sm" data-act="discardSaleDraft">Discard draft</button></div>':'')+`<form id="salesForm" autocomplete="off" onsubmit="return false">
   <div class="row" style="margin-bottom:10px"><h2>${editing?'Edit daily sales report':'Daily sales report'}</h2><span class="sp"></span>${editing?'<button type="button" class="btn sm" data-act="cancelSale">Cancel edit</button>':''}</div>
   <div class="hstats" id="hStats"></div>
   <div class="card"><div class="fgrid"><label class="f">Outlet name<select id="sOutlet">${OUTLETS.map(o=>`<option ${d.outlet===o?'selected':''}>${o}</option>`).join('')}</select></label><label class="f">Sales date<input type="date" id="sDate" value="${d.date}"></label><label class="f">Staff name<input id="sStaff" value="${esc(d.staff)}" placeholder="Who is entering?"></label></div>
@@ -959,6 +1082,7 @@ function vSales(v){
     else if(t.id==='sOutlet'){d.outlet=t.value;lsSet('cpfs-outlet',t.value);dupCheck()}else if(t.id==='sDate'){d.date=t.value;dupCheck()}else if(t.id==='sStaff')d.staff=t.value;else if(t.id==='sNote')d.note=t.value;
     saveOwnerDraft('sale',d);sumSale()};
   v.onclick=async e=>{const b=e.target.closest('[data-act]');if(!b)return;
+    if(b.dataset.act==='closePosIntoSales'){await closePosForDay(d.date,d.outlet);return}
     if(b.dataset.act==='saveSale')await saveSale();
     if(b.dataset.act==='discardSaleDraft'){clearOwnerDraft('sale');S.sale=null;render()}
     if(b.dataset.act==='cancelSale'){S.sale=null;render()}};
@@ -1109,7 +1233,7 @@ function loadOut(){try{const o=JSON.parse(lsGet('cpfs-out','null'));if(o)return{
 S.out=loadOut();
 const saveOut=()=>lsSet('cpfs-out',JSON.stringify(S.out));
 function baseline(){
-  const fs=S.data.sales.filter(byOutlet);
+  const fs=effectiveSales().filter(byOutlet);
   const dates=[...new Set(fs.map(s=>s.date))].sort();
   if(!dates.length)return null;
   const use=S.out.base==='all'?dates:dates.slice(-30);
@@ -1123,7 +1247,7 @@ function vOutlook(v){
   if(!B){v.innerHTML=seedBanner()+'<div class="card empty">Add some daily sales reports first. The outlook is built from your recent sales and costs.</div>';return}
   const items=outItems(B),now=new Date(),y=now.getFullYear(),m=now.getMonth();
   const cur=project(B,items,y,m),nx=project(B,items,y,m+1);
-  const ym=iso(now).slice(0,7),recorded=S.data.sales.filter(s=>byOutlet(s)&&s.date.slice(0,7)===ym);
+  const ym=iso(now).slice(0,7),recorded=effectiveSales().filter(s=>byOutlet(s)&&s.date.slice(0,7)===ym);
   const rec=recorded.length?costModel(recorded,S.data.purchases.filter(u=>byOutlet(u)&&u.date.slice(0,7)===ym)):null;
   const F=getFees(),feeSet=CHANNELS.some(c=>num(F[c.k])>0);
   const card=p=>`<div class="card"><h3>${p.label}</h3><div class="note" style="margin:0 0 8px">${p.days} days</div>

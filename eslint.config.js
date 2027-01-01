@@ -38,6 +38,45 @@ export default [
     }
   },
   {
+    files: ['src/views/**/*.js'],
+    languageOptions: {
+      globals: {
+        $: 'readonly',
+        S: 'readonly',
+        Store: 'readonly',
+        prod: 'readonly',
+        drk: 'readonly',
+        stockOf: 'readonly',
+        stockOfDrinks: 'readonly',
+        calcSale: 'readonly',
+        render: 'readonly',
+        go: 'readonly',
+        toast: 'readonly',
+        lsGet: 'readonly',
+        lsSet: 'readonly',
+        armDelete: 'readonly',
+        kpi: 'readonly',
+        flushSyncQueue: 'readonly',
+        saveSyncQueue: 'readonly',
+        setPill: 'readonly',
+        defaultOutlet: 'readonly',
+        allowedOutletList: 'readonly',
+        activeOutletsList: 'readonly',
+        fmtAt: 'readonly',
+        pendingItems: 'readonly',
+        importEntry: 'readonly',
+        sbLoadOwnerData: 'readonly',
+        saveFile: 'readonly',
+        staffCfg: 'readonly',
+        setStaffCfg: 'readonly',
+        buildStaffFile: 'readonly',
+        ownerUpdateText: 'readonly',
+        importCodes: 'readonly',
+        newKey: 'readonly'
+      }
+    }
+  },
+  {
     files: ['scripts/**/*.mjs', 'tests/**/*.js'],
     languageOptions: {
       ecmaVersion: 2022,

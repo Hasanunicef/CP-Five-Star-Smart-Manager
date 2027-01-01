@@ -1,5 +1,6 @@
--- CP Five Star Smart Manager — Hardened Supabase Postgres Schema & RLS
--- Safe to run in Supabase SQL Editor or via migrations.
+-- CP Five Star Smart Manager — Hardened Supabase Postgres Schema & RLS (v2.0)
+-- Includes: Super Admin granular section & outlet permissions, POS orders collection,
+-- sanitized staff_catalog table, staff_submissions inbox, and Realtime sync.
 
 -- 0. Private schema for internal RLS helper functions (not exposed via Data API)
 create schema if not exists private;
@@ -13,10 +14,16 @@ create table if not exists public.profiles (
   email text not null default '',
   role text not null default 'staff' check (role in ('owner', 'staff')),
   outlet text not null default 'any',
+  outlets text[] not null default array['any']::text[],
+  permissions jsonb not null default '["pos","sales","purchase","stock"]'::jsonb,
   active boolean not null default false,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+
+-- Upgrade existing installations cleanly
+alter table public.profiles add column if not exists outlets text[] not null default array['any']::text[];
+alter table public.profiles add column if not exists permissions jsonb not null default '["pos","sales","purchase","stock"]'::jsonb;
 
 alter table public.profiles enable row level security;
 
@@ -57,15 +64,55 @@ as $$
   select coalesce((select outlet from public.profiles where id = (select auth.uid())), 'any');
 $$;
 
+create or replace function private.has_perm(p_perm text)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select exists (
+    select 1 from public.profiles
+    where id = (select auth.uid())
+      and active = true
+      and (role = 'owner' or coalesce(permissions, '[]'::jsonb) ? p_perm)
+  );
+$$;
+
+create or replace function private.can_access_outlet(p_outlet text)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select exists (
+    select 1 from public.profiles
+    where id = (select auth.uid())
+      and active = true
+      and (
+        role = 'owner'
+        or 'any' = any(coalesce(outlets, array[outlet]))
+        or outlet = 'any'
+        or p_outlet = any(coalesce(outlets, array[outlet]))
+        or outlet = p_outlet
+      )
+  );
+$$;
+
 revoke all on function private.is_active_owner() from public, anon;
 revoke all on function private.is_active_staff() from public, anon;
 revoke all on function private.my_outlet() from public, anon;
+revoke all on function private.has_perm(text) from public, anon;
+revoke all on function private.can_access_outlet(text) from public, anon;
 grant execute on function private.is_active_owner() to authenticated;
 grant execute on function private.is_active_staff() to authenticated;
 grant execute on function private.my_outlet() to authenticated;
+grant execute on function private.has_perm(text) to authenticated;
+grant execute on function private.can_access_outlet(text) to authenticated;
 
 -- Auto-create profile on signup:
--- FIRST user ever registered becomes active owner; subsequent users wait as inactive staff.
+-- FIRST user ever registered becomes active owner (Super Admin); subsequent users wait as inactive staff.
 create or replace function private.handle_new_user()
 returns trigger
 language plpgsql
@@ -77,13 +124,18 @@ declare
 begin
   perform pg_advisory_xact_lock(88421001);
   select count(*) into user_count from public.profiles;
-  insert into public.profiles (id, email, full_name, role, outlet, active)
+  insert into public.profiles (id, email, full_name, role, outlet, outlets, permissions, active)
   values (
     new.id,
     coalesce(new.email, ''),
     coalesce(nullif(new.raw_user_meta_data->>'full_name', ''), split_part(coalesce(new.email, 'user'), '@', 1)),
     case when user_count = 0 then 'owner' else 'staff' end,
     'any',
+    array['any']::text[],
+    case when user_count = 0
+      then '["dash","pos","sales","purchase","stock","outlook","records","setup","staff"]'::jsonb
+      else '["pos","sales","purchase","stock"]'::jsonb
+    end,
     case when user_count = 0 then true else false end
   )
   on conflict (id) do nothing;
@@ -98,9 +150,9 @@ create trigger on_auth_user_created
   after insert on auth.users
   for each row execute procedure private.handle_new_user();
 
--- 2. Main owner collections (JSONB documents matching app store structure)
+-- 2. Main collections (includes 'pos' orders alongside sales/purchases/counts)
 create table if not exists public.shop_docs (
-  col text not null check (col in ('products', 'drinks', 'supplies', 'sales', 'purchases', 'counts', 'settings', 'audit')),
+  col text not null check (col in ('products', 'drinks', 'supplies', 'sales', 'purchases', 'counts', 'pos', 'settings', 'audit')),
   id text not null,
   outlet text not null default 'all',
   data jsonb not null default '{}'::jsonb,
@@ -109,6 +161,11 @@ create table if not exists public.shop_docs (
   primary key (col, id)
 );
 
+-- Upgrade existing check constraint safely
+alter table public.shop_docs drop constraint if exists shop_docs_col_check;
+alter table public.shop_docs add constraint shop_docs_col_check
+  check (col in ('products', 'drinks', 'supplies', 'sales', 'purchases', 'counts', 'pos', 'settings', 'audit'));
+
 create index if not exists idx_shop_docs_col on public.shop_docs (col);
 create index if not exists idx_shop_docs_outlet on public.shop_docs (col, outlet);
 create index if not exists idx_shop_docs_updated_by on public.shop_docs (updated_by);
@@ -116,7 +173,6 @@ create index if not exists idx_shop_docs_updated_by on public.shop_docs (updated
 alter table public.shop_docs enable row level security;
 
 -- 3. Sanitized catalog table for staff (populated by trigger — NEVER exposes buy prices, costs, or profit!)
--- Uses a real RLS-protected table instead of a SECURITY DEFINER view so advisors stay clean.
 create table if not exists public.staff_catalog (
   col text not null check (col in ('products', 'drinks', 'supplies')),
   id text not null,
@@ -144,8 +200,7 @@ begin
   if new.col = 'products' then
     insert into public.staff_catalog (col, id, item, updated_at)
     values (
-      new.col,
-      new.id,
+      new.col, new.id,
       jsonb_build_object(
         'id', new.id,
         'name', new.data->>'name',
@@ -157,13 +212,11 @@ begin
       ),
       now()
     )
-    on conflict (col, id) do update
-      set item = excluded.item, updated_at = excluded.updated_at;
+    on conflict (col, id) do update set item = excluded.item, updated_at = excluded.updated_at;
   elsif new.col = 'drinks' then
     insert into public.staff_catalog (col, id, item, updated_at)
     values (
-      new.col,
-      new.id,
+      new.col, new.id,
       jsonb_build_object(
         'id', new.id,
         'name', new.data->>'name',
@@ -173,21 +226,15 @@ begin
       ),
       now()
     )
-    on conflict (col, id) do update
-      set item = excluded.item, updated_at = excluded.updated_at;
+    on conflict (col, id) do update set item = excluded.item, updated_at = excluded.updated_at;
   elsif new.col = 'supplies' then
     insert into public.staff_catalog (col, id, item, updated_at)
     values (
-      new.col,
-      new.id,
-      jsonb_build_object(
-        'id', new.id,
-        'name', new.data->>'name'
-      ),
+      new.col, new.id,
+      jsonb_build_object('id', new.id, 'name', new.data->>'name'),
       now()
     )
-    on conflict (col, id) do update
-      set item = excluded.item, updated_at = excluded.updated_at;
+    on conflict (col, id) do update set item = excluded.item, updated_at = excluded.updated_at;
   end if;
 
   return new;
@@ -201,7 +248,7 @@ create trigger trg_sync_staff_catalog
   after insert or update or delete on public.shop_docs
   for each row execute procedure private.sync_staff_catalog();
 
--- 4. Staff submissions inbox (staff can insert only; owner reviews/imports/rejects)
+-- 4. Staff submissions inbox
 create table if not exists public.staff_submissions (
   id text primary key,
   type text not null check (type in ('sale', 'purchase')),
@@ -222,7 +269,7 @@ create index if not exists idx_staff_sub_reviewed_by on public.staff_submissions
 
 alter table public.staff_submissions enable row level security;
 
--- 5. RLS Policies (explicit TO authenticated + cached (select auth.uid()) checks)
+-- 5. RLS Policies (explicit TO authenticated + granular permissions & outlet scoping)
 
 -- profiles
 drop policy if exists "profiles_select_self_or_owner" on public.profiles;
@@ -241,12 +288,48 @@ create policy "profiles_owner_delete" on public.profiles
   for delete to authenticated
   using (private.is_active_owner());
 
--- shop_docs (OWNER ONLY — staff never read sales, profit, costs, or buy rates!)
+-- shop_docs:
+-- Super Admin / Owner has full access.
+-- Active Staff can ONLY read/write 'pos' orders for their assigned outlet(s) if granted 'pos' permission,
+-- and can ONLY read/insert 'counts' if granted 'stock' permission.
+-- Buy costs, profit, settings, sales, purchases, and audit remain strictly protected unless owner!
 drop policy if exists "shop_docs_owner_all" on public.shop_docs;
 create policy "shop_docs_owner_all" on public.shop_docs
   for all to authenticated
   using (private.is_active_owner())
   with check (private.is_active_owner());
+
+drop policy if exists "shop_docs_staff_pos_select" on public.shop_docs;
+create policy "shop_docs_staff_pos_select" on public.shop_docs
+  for select to authenticated
+  using (col = 'pos' and private.has_perm('pos') and private.can_access_outlet(outlet));
+
+drop policy if exists "shop_docs_staff_pos_insert" on public.shop_docs;
+create policy "shop_docs_staff_pos_insert" on public.shop_docs
+  for insert to authenticated
+  with check (col = 'pos' and private.has_perm('pos') and private.can_access_outlet(outlet));
+
+drop policy if exists "shop_docs_staff_pos_update" on public.shop_docs;
+create policy "shop_docs_staff_pos_update" on public.shop_docs
+  for update to authenticated
+  using (col = 'pos' and private.has_perm('pos') and private.can_access_outlet(outlet))
+  with check (col = 'pos' and private.has_perm('pos') and private.can_access_outlet(outlet));
+
+drop policy if exists "shop_docs_staff_counts_select" on public.shop_docs;
+create policy "shop_docs_staff_counts_select" on public.shop_docs
+  for select to authenticated
+  using (col = 'counts' and private.has_perm('stock') and private.can_access_outlet(outlet));
+
+drop policy if exists "shop_docs_staff_counts_insert" on public.shop_docs;
+create policy "shop_docs_staff_counts_insert" on public.shop_docs
+  for insert to authenticated
+  with check (col = 'counts' and private.has_perm('stock') and private.can_access_outlet(outlet));
+
+-- Allow staff to read basic non-sensitive settings (outlets list & POS config only)
+drop policy if exists "shop_docs_staff_public_settings" on public.shop_docs;
+create policy "shop_docs_staff_public_settings" on public.shop_docs
+  for select to authenticated
+  using (col = 'settings' and id in ('outlets', 'pos') and private.is_active_staff());
 
 -- staff_catalog (read-only sanitized menu for active staff/owner)
 drop policy if exists "staff_catalog_read_active" on public.staff_catalog;
@@ -267,7 +350,8 @@ create policy "staff_sub_insert_active_staff" on public.staff_submissions
     private.is_active_staff()
     and submitted_by = (select auth.uid())
     and status = 'pending'
-    and (private.my_outlet() = 'any' or outlet = private.my_outlet())
+    and private.can_access_outlet(outlet)
+    and ((type = 'sale' and private.has_perm('sales')) or (type = 'purchase' and private.has_perm('purchase')))
   );
 
 drop policy if exists "staff_sub_owner_update" on public.staff_submissions;
@@ -295,20 +379,8 @@ grant select, insert, update, delete on public.staff_submissions to authenticate
 -- 7. Enable Realtime replication for live multi-device sync
 do $$
 begin
-  begin
-    alter publication supabase_realtime add table public.shop_docs;
-  exception when duplicate_object then null;
-  end;
-  begin
-    alter publication supabase_realtime add table public.staff_submissions;
-  exception when duplicate_object then null;
-  end;
-  begin
-    alter publication supabase_realtime add table public.profiles;
-  exception when duplicate_object then null;
-  end;
-  begin
-    alter publication supabase_realtime add table public.staff_catalog;
-  exception when duplicate_object then null;
-  end;
+  begin alter publication supabase_realtime add table public.shop_docs; exception when duplicate_object then null; end;
+  begin alter publication supabase_realtime add table public.staff_submissions; exception when duplicate_object then null; end;
+  begin alter publication supabase_realtime add table public.profiles; exception when duplicate_object then null; end;
+  begin alter publication supabase_realtime add table public.staff_catalog; exception when duplicate_object then null; end;
 end $$;

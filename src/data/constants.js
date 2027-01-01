@@ -49,9 +49,35 @@ export const CHANNELS = [
   { k: 'otherTr', name: 'Other transfer', kind: 'transfer', amt: 'otherTr' }
 ];
 
+export const PAY_METHODS = [
+  { k: 'cash', name: 'Cash', cashKey: null },
+  { k: 'bkash', name: 'bKash', cashKey: 'bkash' },
+  { k: 'brac', name: 'BRAC QR', cashKey: 'brac' },
+  { k: 'pos', name: 'Card / POS', cashKey: 'pos' },
+  { k: 'fp', name: 'Foodpanda', cashKey: 'fpDue' },
+  { k: 'foodi', name: 'Foodi', cashKey: 'foodiDue' },
+  { k: 'due', name: 'Due', cashKey: 'due' }
+];
+
+export const SECTIONS = [
+  ['dash', 'Home'],
+  ['pos', 'POS'],
+  ['sales', 'Sales'],
+  ['purchase', 'Buy'],
+  ['stock', 'Stock'],
+  ['outlook', 'Outlook'],
+  ['records', 'Records'],
+  ['setup', 'Setup'],
+  ['staff', 'Admin']
+];
+
+export const ALL_PERMS = SECTIONS.map(s => s[0]);
+
+export const DEFAULT_STAFF_PERMS = ['pos', 'sales', 'purchase', 'stock'];
+
 export const DEFSUP = { s01: 175, s02: 340, s03: 330, s04: 100, s05: 500, s06: 700, s07: 100, s08: 35, s09: 100, s10: 0 };
 
-export const COLS = ['products', 'drinks', 'supplies', 'sales', 'purchases', 'counts', 'settings', 'audit'];
+export const COLS = ['products', 'drinks', 'supplies', 'sales', 'purchases', 'counts', 'pos', 'settings', 'audit'];
 
 export const OUTLETS = Array.from({ length: 10 }, (_, i) => 'Beach Cafe ' + (i + 1));
 
