@@ -1,6 +1,12 @@
--- CP Five Star Smart Manager — Hardened Supabase Postgres Schema & RLS (v2.0)
--- Includes: Super Admin granular section & outlet permissions, POS orders collection,
--- sanitized staff_catalog table, staff_submissions inbox, and Realtime sync.
+-- CP Five Star Smart Manager — Optimized & Hardened Supabase Postgres Schema (v2.1)
+-- Applies Supabase Postgres Best Practices:
+--   • (select ...) InitPlan wrapping in RLS policies (evaluated once per statement, not per row)
+--   • Consolidated single permissive policy per table action (no multi-policy overhead)
+--   • Composite, partial, and covering indexes tailored to actual app query patterns
+--   • Dropped redundant leftmost-prefix index (idx_shop_docs_col) to speed up writes
+--   • Covering indexes on all foreign key columns (schema-foreign-key-indexes)
+--   • Hardened search_path = '' on all SECURITY DEFINER functions in private schema
+-- Safe to re-run on an existing v1/v2 database.
 
 -- 0. Private schema for internal RLS helper functions (not exposed via Data API)
 create schema if not exists private;
@@ -25,15 +31,18 @@ create table if not exists public.profiles (
 alter table public.profiles add column if not exists outlets text[] not null default array['any']::text[];
 alter table public.profiles add column if not exists permissions jsonb not null default '["pos","sales","purchase","stock"]'::jsonb;
 
+-- Supports owner query: SELECT ... FROM public.profiles ORDER BY created_at ASC
+create index if not exists idx_profiles_created_at on public.profiles (created_at asc);
+
 alter table public.profiles enable row level security;
 
--- Internal SECURITY DEFINER helpers (live in private schema, include auth.uid() checks)
+-- Internal SECURITY DEFINER helpers (private schema, empty search_path, auth.uid() checks)
 create or replace function private.is_active_owner()
 returns boolean
 language sql
 stable
 security definer
-set search_path = public
+set search_path = ''
 as $$
   select exists (
     select 1 from public.profiles
@@ -46,7 +55,7 @@ returns boolean
 language sql
 stable
 security definer
-set search_path = public
+set search_path = ''
 as $$
   select exists (
     select 1 from public.profiles
@@ -59,7 +68,7 @@ returns text
 language sql
 stable
 security definer
-set search_path = public
+set search_path = ''
 as $$
   select coalesce((select outlet from public.profiles where id = (select auth.uid())), 'any');
 $$;
@@ -69,7 +78,7 @@ returns boolean
 language sql
 stable
 security definer
-set search_path = public
+set search_path = ''
 as $$
   select exists (
     select 1 from public.profiles
@@ -84,7 +93,7 @@ returns boolean
 language sql
 stable
 security definer
-set search_path = public
+set search_path = ''
 as $$
   select exists (
     select 1 from public.profiles
@@ -117,18 +126,18 @@ create or replace function private.handle_new_user()
 returns trigger
 language plpgsql
 security definer
-set search_path = public
+set search_path = ''
 as $$
 declare
   user_count integer;
 begin
-  perform pg_advisory_xact_lock(88421001);
+  perform pg_catalog.pg_advisory_xact_lock(88421001);
   select count(*) into user_count from public.profiles;
   insert into public.profiles (id, email, full_name, role, outlet, outlets, permissions, active)
   values (
     new.id,
     coalesce(new.email, ''),
-    coalesce(nullif(new.raw_user_meta_data->>'full_name', ''), split_part(coalesce(new.email, 'user'), '@', 1)),
+    coalesce(nullif(new.raw_user_meta_data->>'full_name', ''), pg_catalog.split_part(coalesce(new.email, 'user'), '@', 1)),
     case when user_count = 0 then 'owner' else 'staff' end,
     'any',
     array['any']::text[],
@@ -166,9 +175,32 @@ alter table public.shop_docs drop constraint if exists shop_docs_col_check;
 alter table public.shop_docs add constraint shop_docs_col_check
   check (col in ('products', 'drinks', 'supplies', 'sales', 'purchases', 'counts', 'pos', 'settings', 'audit'));
 
-create index if not exists idx_shop_docs_col on public.shop_docs (col);
-create index if not exists idx_shop_docs_outlet on public.shop_docs (col, outlet);
-create index if not exists idx_shop_docs_updated_by on public.shop_docs (updated_by);
+-- Drop redundant single-column index (covered by PRIMARY KEY (col, id) leftmost prefix)
+drop index if exists public.idx_shop_docs_col;
+
+-- Composite covering index for col + outlet queries (enables index-only scans for col, id, data)
+drop index if exists public.idx_shop_docs_outlet;
+create index if not exists idx_shop_docs_col_outlet on public.shop_docs (col, outlet) include (id, updated_at);
+
+-- Partial index for active/open POS orders (hot path; excludes settled & voided history)
+create index if not exists idx_shop_docs_open_pos
+  on public.shop_docs (outlet, (data->>'date'))
+  where col = 'pos' and (data->>'settledSaleId') is null and coalesce(data->>'status', 'paid') <> 'void';
+
+-- Partial index for sales/purchases date lookups (accelerates date-range reporting)
+create index if not exists idx_shop_docs_sales_date
+  on public.shop_docs (outlet, (data->>'date') desc)
+  where col in ('sales', 'purchases');
+
+-- Partial index for recent audit entries (fast trimming & ordering)
+create index if not exists idx_shop_docs_audit_updated
+  on public.shop_docs (updated_at desc)
+  where col = 'audit';
+
+-- Covering index on FK column (schema-foreign-key-indexes)
+create index if not exists idx_shop_docs_updated_by
+  on public.shop_docs (updated_by)
+  where updated_by is not null;
 
 alter table public.shop_docs enable row level security;
 
@@ -187,7 +219,7 @@ create or replace function private.sync_staff_catalog()
 returns trigger
 language plpgsql
 security definer
-set search_path = public
+set search_path = ''
 as $$
 begin
   if (tg_op = 'DELETE') then
@@ -263,107 +295,129 @@ create table if not exists public.staff_submissions (
   reviewed_at timestamptz
 );
 
-create index if not exists idx_staff_sub_status on public.staff_submissions (status, created_at desc);
-create index if not exists idx_staff_sub_submitted_by on public.staff_submissions (submitted_by);
-create index if not exists idx_staff_sub_reviewed_by on public.staff_submissions (reviewed_by);
+-- Drop superseded single-column & non-matching composite indexes
+drop index if exists public.idx_staff_sub_status;
+drop index if exists public.idx_staff_sub_submitted_by;
+
+-- Owner inbox query: ORDER BY created_at DESC LIMIT 100
+create index if not exists idx_staff_sub_created_at
+  on public.staff_submissions (created_at desc);
+
+-- Tiny partial index for pending badge & approval queue
+create index if not exists idx_staff_sub_pending
+  on public.staff_submissions (created_at desc)
+  where status = 'pending';
+
+-- Composite index for staff history query: WHERE submitted_by = ? ORDER BY created_at DESC LIMIT 60
+create index if not exists idx_staff_sub_user_created
+  on public.staff_submissions (submitted_by, created_at desc);
+
+-- Partial FK index for reviewed_by (only non-null rows need indexing)
+drop index if exists public.idx_staff_sub_reviewed_by;
+create index if not exists idx_staff_sub_reviewed_by
+  on public.staff_submissions (reviewed_by)
+  where reviewed_by is not null;
 
 alter table public.staff_submissions enable row level security;
 
--- 5. RLS Policies (explicit TO authenticated + granular permissions & outlet scoping)
+-- 5. RLS Policies
+-- Optimized: ONE permissive policy per action per table + (select ...) InitPlan wrapping
 
 -- profiles
 drop policy if exists "profiles_select_self_or_owner" on public.profiles;
 create policy "profiles_select_self_or_owner" on public.profiles
   for select to authenticated
-  using (id = (select auth.uid()) or private.is_active_owner());
+  using (id = (select auth.uid()) or (select private.is_active_owner()));
 
 drop policy if exists "profiles_owner_update" on public.profiles;
 create policy "profiles_owner_update" on public.profiles
   for update to authenticated
-  using (private.is_active_owner())
-  with check (private.is_active_owner());
+  using ((select private.is_active_owner()))
+  with check ((select private.is_active_owner()));
 
 drop policy if exists "profiles_owner_delete" on public.profiles;
 create policy "profiles_owner_delete" on public.profiles
   for delete to authenticated
-  using (private.is_active_owner());
+  using ((select private.is_active_owner()));
 
--- shop_docs:
--- Super Admin / Owner has full access.
--- Active Staff can ONLY read/write 'pos' orders for their assigned outlet(s) if granted 'pos' permission,
--- and can ONLY read/insert 'counts' if granted 'stock' permission.
--- Buy costs, profit, settings, sales, purchases, and audit remain strictly protected unless owner!
+-- shop_docs (consolidated per action to avoid multi-policy evaluation overhead)
 drop policy if exists "shop_docs_owner_all" on public.shop_docs;
-create policy "shop_docs_owner_all" on public.shop_docs
-  for all to authenticated
-  using (private.is_active_owner())
-  with check (private.is_active_owner());
-
 drop policy if exists "shop_docs_staff_pos_select" on public.shop_docs;
-create policy "shop_docs_staff_pos_select" on public.shop_docs
-  for select to authenticated
-  using (col = 'pos' and private.has_perm('pos') and private.can_access_outlet(outlet));
-
 drop policy if exists "shop_docs_staff_pos_insert" on public.shop_docs;
-create policy "shop_docs_staff_pos_insert" on public.shop_docs
-  for insert to authenticated
-  with check (col = 'pos' and private.has_perm('pos') and private.can_access_outlet(outlet));
-
 drop policy if exists "shop_docs_staff_pos_update" on public.shop_docs;
-create policy "shop_docs_staff_pos_update" on public.shop_docs
-  for update to authenticated
-  using (col = 'pos' and private.has_perm('pos') and private.can_access_outlet(outlet))
-  with check (col = 'pos' and private.has_perm('pos') and private.can_access_outlet(outlet));
-
 drop policy if exists "shop_docs_staff_counts_select" on public.shop_docs;
-create policy "shop_docs_staff_counts_select" on public.shop_docs
-  for select to authenticated
-  using (col = 'counts' and private.has_perm('stock') and private.can_access_outlet(outlet));
-
 drop policy if exists "shop_docs_staff_counts_insert" on public.shop_docs;
-create policy "shop_docs_staff_counts_insert" on public.shop_docs
-  for insert to authenticated
-  with check (col = 'counts' and private.has_perm('stock') and private.can_access_outlet(outlet));
-
--- Allow staff to read basic non-sensitive settings (outlets list & POS config only)
 drop policy if exists "shop_docs_staff_public_settings" on public.shop_docs;
-create policy "shop_docs_staff_public_settings" on public.shop_docs
+drop policy if exists "shop_docs_select_policy" on public.shop_docs;
+drop policy if exists "shop_docs_insert_policy" on public.shop_docs;
+drop policy if exists "shop_docs_update_policy" on public.shop_docs;
+drop policy if exists "shop_docs_delete_policy" on public.shop_docs;
+
+create policy "shop_docs_select_policy" on public.shop_docs
   for select to authenticated
-  using (col = 'settings' and id in ('outlets', 'pos') and private.is_active_staff());
+  using (
+    (select private.is_active_owner())
+    or (col = 'pos' and (select private.has_perm('pos')) and private.can_access_outlet(outlet))
+    or (col = 'counts' and (select private.has_perm('stock')) and private.can_access_outlet(outlet))
+    or (col = 'settings' and id in ('outlets', 'pos') and (select private.is_active_staff()))
+  );
+
+create policy "shop_docs_insert_policy" on public.shop_docs
+  for insert to authenticated
+  with check (
+    (select private.is_active_owner())
+    or (col = 'pos' and (select private.has_perm('pos')) and private.can_access_outlet(outlet))
+    or (col = 'counts' and (select private.has_perm('stock')) and private.can_access_outlet(outlet))
+  );
+
+create policy "shop_docs_update_policy" on public.shop_docs
+  for update to authenticated
+  using (
+    (select private.is_active_owner())
+    or (col = 'pos' and (select private.has_perm('pos')) and private.can_access_outlet(outlet))
+  )
+  with check (
+    (select private.is_active_owner())
+    or (col = 'pos' and (select private.has_perm('pos')) and private.can_access_outlet(outlet))
+  );
+
+create policy "shop_docs_delete_policy" on public.shop_docs
+  for delete to authenticated
+  using ((select private.is_active_owner()));
 
 -- staff_catalog (read-only sanitized menu for active staff/owner)
 drop policy if exists "staff_catalog_read_active" on public.staff_catalog;
 create policy "staff_catalog_read_active" on public.staff_catalog
   for select to authenticated
-  using (private.is_active_staff());
+  using ((select private.is_active_staff()));
 
 -- staff_submissions
 drop policy if exists "staff_sub_select_own_or_owner" on public.staff_submissions;
 create policy "staff_sub_select_own_or_owner" on public.staff_submissions
   for select to authenticated
-  using (submitted_by = (select auth.uid()) or private.is_active_owner());
+  using (submitted_by = (select auth.uid()) or (select private.is_active_owner()));
 
 drop policy if exists "staff_sub_insert_active_staff" on public.staff_submissions;
 create policy "staff_sub_insert_active_staff" on public.staff_submissions
   for insert to authenticated
   with check (
-    private.is_active_staff()
+    (select private.is_active_staff())
     and submitted_by = (select auth.uid())
     and status = 'pending'
     and private.can_access_outlet(outlet)
-    and ((type = 'sale' and private.has_perm('sales')) or (type = 'purchase' and private.has_perm('purchase')))
+    and ((type = 'sale' and (select private.has_perm('sales'))) or (type = 'purchase' and (select private.has_perm('purchase'))))
   );
 
 drop policy if exists "staff_sub_owner_update" on public.staff_submissions;
 create policy "staff_sub_owner_update" on public.staff_submissions
   for update to authenticated
-  using (private.is_active_owner())
-  with check (private.is_active_owner());
+  using ((select private.is_active_owner()))
+  with check ((select private.is_active_owner()));
 
 drop policy if exists "staff_sub_owner_delete" on public.staff_submissions;
 create policy "staff_sub_owner_delete" on public.staff_submissions
   for delete to authenticated
-  using (private.is_active_owner());
+  using ((select private.is_active_owner()));
 
 -- 6. Explicit grants (no anon access to business tables)
 revoke all on public.profiles from anon;

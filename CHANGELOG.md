@@ -3,6 +3,18 @@
 All notable changes to **CP Five Star Smart Manager** are documented in this file.
 This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [2.0.1] - 2027-01-01
+
+### Changed
+- **Postgres & RLS Optimization (`supabase/schema.sql` v2.1)** following Supabase Postgres Best Practices:
+  - Wrapped RLS policy helper calls in `(select ...)` InitPlan subqueries so they evaluate once per statement instead of per row.
+  - Consolidated multiple permissive policies on `public.shop_docs` into a single policy per action (`SELECT`, `INSERT`, `UPDATE`, `DELETE`).
+  - Dropped redundant `idx_shop_docs_col` index (already covered by `PRIMARY KEY (col, id)`).
+  - Added composite, partial, and covering indexes tailored to app queries (`idx_shop_docs_col_outlet`, `idx_shop_docs_open_pos`, `idx_shop_docs_sales_date`, `idx_shop_docs_audit_updated`, `idx_staff_sub_created_at`, `idx_staff_sub_pending`, `idx_staff_sub_user_created`, `idx_profiles_created_at`).
+  - Converted FK indexes on nullable columns (`updated_by`, `reviewed_by`) into compact partial indexes.
+  - Hardened `set search_path = ''` across all `SECURITY DEFINER` helper and trigger functions.
+- Replaced `select('*')` with explicit column lists in `src/app.js` and capped the `audit` query to `MAX_AUDIT` (300) using the new partial index.
+
 ## [2.0.0] - 2027-01-01
 
 ### Added

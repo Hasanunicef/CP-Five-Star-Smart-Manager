@@ -186,9 +186,12 @@ async function initSupabase(cfg){
     return true;
   }catch(err){console.warn('supabase init',err);startLocal();return false}
 }
+const PROFILE_COLS='id,full_name,email,role,outlet,outlets,permissions,active,created_at,updated_at';
+const SUB_COLS='id,type,outlet,entry_date,staff_name,payload,status,submitted_by,created_at,reviewed_at';
+const MAIN_COLS=COLS.filter(c=>c!=='audit');
 async function attachSupabaseSession(session){
   const u=session.user;S.me={id:u.id,email:u.email||'',name:(u.user_metadata&&u.user_metadata.full_name)||u.email||'User'};
-  const {data:prof,error:pErr}=await S.sb.from('profiles').select('*').eq('id',u.id).maybeSingle();
+  const {data:prof,error:pErr}=await S.sb.from('profiles').select(PROFILE_COLS).eq('id',u.id).maybeSingle();
   if(pErr||!prof){S.sbProfile=null;startLocal();toast('Account found, waiting for Supabase schema/profile setup.');return}
   S.sbProfile=prof;S.who=prof.full_name||S.me.name||'User';
   if(prof.role==='owner'&&prof.active){
@@ -216,13 +219,14 @@ async function attachSupabaseSession(session){
 }
 async function sbLoadOwnerData(){
   try{
-    const [{data:rows,error:rErr},{data:profs},{data:subs}]=await Promise.all([
-      S.sb.from('shop_docs').select('col,id,data'),
-      S.sb.from('profiles').select('*').order('created_at',{ascending:true}),
-      S.sb.from('staff_submissions').select('*').order('created_at',{ascending:false}).limit(100)
+    const [{data:rows,error:rErr},{data:auditRows},{data:profs},{data:subs}]=await Promise.all([
+      S.sb.from('shop_docs').select('col,id,data').in('col',MAIN_COLS),
+      S.sb.from('shop_docs').select('col,id,data').eq('col','audit').order('updated_at',{ascending:false}).limit(MAX_AUDIT),
+      S.sb.from('profiles').select(PROFILE_COLS).order('created_at',{ascending:true}),
+      S.sb.from('staff_submissions').select(SUB_COLS).order('created_at',{ascending:false}).limit(100)
     ]);
     if(rErr)throw rErr;
-    S.data=shopRowsToData(rows||[],COLS);
+    S.data=shopRowsToData([...(rows||[]),...(auditRows||[])],COLS);
     S.sbProfiles=profs||[];
     S.sbInbox=subs||[];
     Store.persist();
@@ -252,7 +256,7 @@ async function sbLoadStaffCatalog(){
   S.data.supplies=main.supplies;
 }
 async function sbLoadStaffItems(){
-  const {data:subs}=await S.sb.from('staff_submissions').select('*').eq('submitted_by',S.st.uid).order('created_at',{ascending:false}).limit(60);
+  const {data:subs}=await S.sb.from('staff_submissions').select(SUB_COLS).eq('submitted_by',S.st.uid).order('created_at',{ascending:false}).limit(60);
   S.st.items=(subs||[]).map(x=>({id:x.id,type:x.type,staffName:x.staff_name,status:x.status,at:new Date(x.created_at).getTime(),payload:x.payload||{}}));
 }
 function sbSubscribeOwner(){
@@ -264,11 +268,11 @@ function sbSubscribeOwner(){
       if(n&&S.data[n.col]){const obj={...(n.data||{}),id:n.id};const a=S.data[n.col],i=a.findIndex(x=>x.id===n.id);i<0?a.push(obj):a[i]=obj;softRender()}
     })
     .on('postgres_changes',{event:'*',schema:'public',table:'staff_submissions'},async()=>{
-      const {data:subs}=await S.sb.from('staff_submissions').select('*').order('created_at',{ascending:false}).limit(100);
+      const {data:subs}=await S.sb.from('staff_submissions').select(SUB_COLS).order('created_at',{ascending:false}).limit(100);
       S.sbInbox=subs||[];drawTabs();if(S.tab==='staff')softRender();
     })
     .on('postgres_changes',{event:'*',schema:'public',table:'profiles'},async()=>{
-      const {data:profs}=await S.sb.from('profiles').select('*').order('created_at',{ascending:true});
+      const {data:profs}=await S.sb.from('profiles').select(PROFILE_COLS).order('created_at',{ascending:true});
       S.sbProfiles=profs||[];if(S.tab==='staff')softRender();
     })
     .subscribe();
