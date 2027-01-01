@@ -1,5 +1,5 @@
 import { OUTLETS, PAY_METHODS } from '../data/constants.js';
-import { calcPosOrder, findPosConflicts, getOpenPosOrders, nextOrderNo } from '../lib/pos.js';
+import { aggregatePosToSale, calcPosOrder, findPosConflicts, getOpenPosOrders, nextOrderNo } from '../lib/pos.js';
 import { esc, money, num, packs, safePpk, today, uid } from '../lib/utils.js';
 
 export function getPosDraft() {
