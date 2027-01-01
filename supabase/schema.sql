@@ -430,7 +430,52 @@ grant select, update, delete on public.profiles to authenticated;
 grant select, insert, update, delete on public.shop_docs to authenticated;
 grant select, insert, update, delete on public.staff_submissions to authenticated;
 
--- 7. Secure user deletion RPC (owner-only; deletes auth user, cascades profile & unapproved submissions, preserves shop_docs)
+-- 7. Protect last active owner from accidental deletion, demotion, or blocking
+create or replace function private.protect_last_owner()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  other_owners integer;
+begin
+  if (tg_op = 'DELETE') then
+    if (old.role = 'owner' and old.active = true) then
+      select count(*) into other_owners
+      from public.profiles
+      where role = 'owner' and active = true and id <> old.id;
+      if other_owners = 0 then
+        raise exception 'Cannot delete the last active owner account.';
+      end if;
+    end if;
+    return old;
+  end if;
+
+  if (tg_op = 'UPDATE') then
+    if (old.role = 'owner' and old.active = true and (new.role <> 'owner' or new.active = false)) then
+      select count(*) into other_owners
+      from public.profiles
+      where role = 'owner' and active = true and id <> old.id;
+      if other_owners = 0 then
+        raise exception 'Cannot demote or block the last active owner account.';
+      end if;
+    end if;
+    return new;
+  end if;
+
+  return coalesce(new, old);
+end;
+$$;
+
+revoke all on function private.protect_last_owner() from public, anon, authenticated;
+
+drop trigger if exists trg_protect_last_owner on public.profiles;
+create trigger trg_protect_last_owner
+  before delete or update on public.profiles
+  for each row execute procedure private.protect_last_owner();
+
+-- 8. Secure user deletion RPC (owner-only; deletes submissions, profile & auth user, preserves shop_docs)
 create or replace function public.admin_delete_user(p_user_id uuid)
 returns jsonb
 language plpgsql
@@ -439,7 +484,9 @@ set search_path = ''
 as $$
 declare
   v_caller uuid;
-  v_deleted integer := 0;
+  v_del_sub integer := 0;
+  v_del_prof integer := 0;
+  v_del_auth integer := 0;
 begin
   v_caller := (select auth.uid());
   if v_caller is null or not (select private.is_active_owner()) then
@@ -455,22 +502,32 @@ begin
   end if;
 
   delete from public.staff_submissions where submitted_by = p_user_id;
-  delete from public.profiles where id = p_user_id;
-  delete from auth.users where id = p_user_id;
-  get diagnostics v_deleted = row_count;
+  get diagnostics v_del_sub = row_count;
 
-  if v_deleted = 0 then
+  delete from public.profiles where id = p_user_id;
+  get diagnostics v_del_prof = row_count;
+
+  delete from auth.users where id = p_user_id;
+  get diagnostics v_del_auth = row_count;
+
+  if v_del_prof = 0 and v_del_auth = 0 then
     return jsonb_build_object('deleted', false, 'id', p_user_id, 'reason', 'not_found');
   end if;
 
-  return jsonb_build_object('deleted', true, 'id', p_user_id);
+  return jsonb_build_object(
+    'deleted', true,
+    'id', p_user_id,
+    'profiles_deleted', v_del_prof,
+    'auth_users_deleted', v_del_auth,
+    'submissions_deleted', v_del_sub
+  );
 end;
 $$;
 
 revoke all on function public.admin_delete_user(uuid) from public, anon;
 grant execute on function public.admin_delete_user(uuid) to authenticated;
 
--- 8. Enable Realtime replication for live multi-device sync
+-- 9. Enable Realtime replication for live multi-device sync
 do $$
 begin
   begin alter publication supabase_realtime add table public.shop_docs; exception when duplicate_object then null; end;
