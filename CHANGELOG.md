@@ -3,6 +3,22 @@
 All notable changes to **CP Five Star Smart Manager** are documented in this file.
 This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [2.2.0] - 2027-01-01
+
+### Fixed
+- **Zero Admin Tab Flash / Dedicated Auth Gate**: when Supabase Cloud is configured, unauthenticated visitors no longer land in local Admin mode with all 9 tabs exposed. Tabs stay hidden while connecting/signed out, and users see a clean Sign In / Create Account screen (with an explicit optional offline-only button). Signing out or having an account deleted returns immediately to the Auth Gate.
+- **Admin Block / Delete / Save Access Reliability**:
+  - Replaced `armDelete` on user deletion with an explicit **Delete User confirmation modal** that verifies `res.deleted === true`, surfaces real DB/RPC errors inline, and reloads users from Supabase instead of optimistically hiding rows.
+  - Chained `.select(PROFILE_COLS).maybeSingle()` on every `profiles.update()` (`Block`, `Approve`, `Save access`, `Promote`, `Demote`) so silent 0-row RLS mismatches throw a visible error instead of faking success.
+  - Fixed `armDelete()` so async callback rejections are caught cleanly, re-enabling the button and showing a toast error (timeout extended to 5s).
+  - Grouped Super Admin `Users` into **Super Admins**, **Active Staff**, and **Blocked / Waiting Approval** so blocking visibly moves a user out of Active Staff immediately.
+- **POS → Day-End Report Consistency**:
+  - `loadPosIntoStaffSales()` now always generates a fresh submission `eid`, starts cleanly from POS totals (no stale draft `cash`/`exp` merge corruption), and excludes POS orders already included in a pending submission.
+  - Changing Date or Outlet after loading POS orders clears the loaded items and notifies the user so old items are never submitted under a new date/outlet.
+  - Admin inbox approval checks duplicate `(date, outlet)` sales reports, fetches any missing POS rows from Supabase before settling `settledSaleId`, and reloads fresh Cloud data afterward.
+  - Added a clear **Open POS orders** banner inside `Records → Sales reports` linking straight to `POS` so open vs closed reports are unmistakable.
+- Bumped service worker cache to `cpfs-v5`.
+
 ## [2.1.0] - 2027-01-01
 
 ### Added

@@ -2,6 +2,84 @@ import { OUTLETS, OWNER_ONLY_SECTIONS, STAFF_SECTIONS } from '../data/constants.
 import { getOpenPosOrders, normalizeOutlets, normalizePermissions } from '../lib/pos.js';
 import { dlong, esc, money, num, today } from '../lib/utils.js';
 
+function showDeleteUserModal(p, onConfirm) {
+  let el = $('#deleteUserModal');
+  if (el) el.remove();
+  el = document.createElement('div');
+  el.id = 'deleteUserModal';
+  el.className = 'modal-wrap';
+  el.innerHTML = `<div class="modal-card">
+    <h2 style="margin-bottom:6px;color:var(--bad)">Delete user permanently?</h2>
+    <p class="small" style="margin:0 0 8px">You are about to permanently delete <b>${esc(p.full_name || p.email || 'User')}</b>${p.email ? ` (${esc(p.email)})` : ''}.</p>
+    <div class="note" style="margin:0 0 12px">This removes their login, profile, and unapproved submissions. Approved sales, purchases, and POS orders stay safe.</div>
+    <div id="delUserErr" class="auth-err" hidden></div>
+    <div class="row" style="justify-content:flex-end;gap:8px">
+      <button type="button" class="btn sm" data-du="cancel">Cancel</button>
+      <button type="button" class="btn sm danger-solid" data-du="confirm">Permanently Delete</button>
+    </div>
+  </div>`;
+  document.body.appendChild(el);
+  el.addEventListener('click', async e => {
+    if (e.target === el) { el.remove(); return; }
+    const btn = e.target.closest('[data-du]');
+    if (!btn) return;
+    if (btn.dataset.du === 'cancel') { el.remove(); return; }
+    const errEl = $('#delUserErr');
+    btn.disabled = true;
+    btn.textContent = 'Deleting…';
+    if (errEl) errEl.hidden = true;
+    try {
+      await onConfirm();
+      el.remove();
+    } catch (err) {
+      btn.disabled = false;
+      btn.textContent = 'Permanently Delete';
+      if (errEl) { errEl.hidden = false; errEl.textContent = (err && err.message) || 'Could not delete user'; }
+    }
+  });
+}
+
+function renderUserCard(p, activeOutlets) {
+  const isMe = S.me && p.id === S.me.id;
+  const perms = normalizePermissions(p.role, p.permissions);
+  const outs = normalizeOutlets(p);
+  const allOut = outs.includes('any');
+  return `<div class="srow" data-prof="${p.id}">
+    <div class="row" style="gap:8px">
+      <b>${esc(p.full_name || p.email || 'User')}</b>
+      <span class="tag ${p.role === 'owner' ? 'ok' : p.active ? 'ok' : 'low'}">${p.role === 'owner' ? 'Super Admin' : p.active ? 'Active' : 'Blocked / Waiting'}</span>
+      ${isMe ? '<span class="small muted">(you)</span>' : ''}
+      <span class="sp"></span>
+      <span class="small muted">${esc(p.email || '')}</span>
+    </div>
+    ${p.role === 'owner' ? `<div class="small muted" style="margin-top:6px">Full access to all sections and all outlets.</div>${!isMe ? `<div class="row" style="gap:8px;margin-top:6px"><button type="button" class="btn sm" data-act="saDemote" data-id="${p.id}">Change to Staff</button><button type="button" class="btn sm danger-solid" data-act="saDeleteUser" data-id="${p.id}">Delete</button></div>` : ''}` : `
+      <div style="margin-top:8px">
+        <div class="small muted">Staff sections (live on mobile)</div>
+        <div class="perm-grid">
+          ${STAFF_SECTIONS.map(([k, lbl]) => `<label class="perm-chip"><input type="checkbox" data-pperm="${p.id}" value="${k}" ${perms.includes(k) ? 'checked' : ''}>${lbl}</label>`).join('')}
+        </div>
+        <div class="small muted" style="margin-top:6px">Super Admin only (protected by RLS — promote to Super Admin to grant)</div>
+        <div class="perm-grid">
+          ${OWNER_ONLY_SECTIONS.map(([, lbl]) => `<label class="perm-chip readonly"><input type="checkbox" disabled>${lbl}</label>`).join('')}
+        </div>
+      </div>
+      <div style="margin-top:8px">
+        <div class="small muted">Outlet access</div>
+        <div class="perm-grid">
+          <label class="perm-chip"><input type="checkbox" data-pout="${p.id}" value="any" ${allOut ? 'checked' : ''}>All outlets</label>
+          ${activeOutlets.map(o => `<label class="perm-chip"><input type="checkbox" data-pout="${p.id}" value="${esc(o)}" ${!allOut && outs.includes(o) ? 'checked' : ''}>${esc(o)}</label>`).join('')}
+        </div>
+      </div>
+      <div class="row" style="gap:8px;margin-top:10px">
+        <button type="button" class="btn sm pri" data-act="saSaveProf" data-id="${p.id}">Save access</button>
+        ${p.active ? `<button type="button" class="btn sm danger" data-act="sbBlock" data-id="${p.id}">Block</button>` : `<button type="button" class="btn sm pri" data-act="sbApprove" data-id="${p.id}">Approve / Unblock</button>`}
+        <button type="button" class="btn sm" data-act="saPromote" data-id="${p.id}">Make Super Admin</button>
+        <button type="button" class="btn sm danger-solid" data-act="saDeleteUser" data-id="${p.id}">Delete</button>
+      </div>
+    `}
+  </div>`;
+}
+
 export function vSuperAdmin(v) {
   if (!S.adminSub) S.adminSub = 'staff';
   const sub = S.adminSub;
@@ -84,6 +162,9 @@ export function vSuperAdmin(v) {
     return;
   }
 
+  const owners = profs.filter(p => p.role === 'owner');
+  const activeStaff = profs.filter(p => p.role !== 'owner' && p.active);
+  const blockedStaff = profs.filter(p => p.role !== 'owner' && !p.active);
   v.innerHTML = `${header}
     <div class="card">
       <b>Granular Role, Section &amp; Outlet Access</b>
@@ -95,47 +176,12 @@ export function vSuperAdmin(v) {
         <span class="sp"></span>
         <button type="button" class="btn sm" data-act="saReloadCloud">Refresh</button>
       </div>
-      ${profs.length ? profs.map(p => {
-        const isMe = S.me && p.id === S.me.id;
-        const perms = normalizePermissions(p.role, p.permissions);
-        const outs = normalizeOutlets(p);
-        const allOut = outs.includes('any');
-        return `<div class="srow" data-prof="${p.id}">
-          <div class="row" style="gap:8px">
-            <b>${esc(p.full_name || p.email || 'User')}</b>
-            <span class="tag ${p.role === 'owner' ? 'ok' : p.active ? 'ok' : 'low'}">${p.role === 'owner' ? 'Super Admin' : p.active ? 'Active' : 'Pending / Blocked'}</span>
-            ${isMe ? '<span class="small muted">(you)</span>' : ''}
-            <span class="sp"></span>
-            <span class="small muted">${esc(p.email || '')}</span>
-          </div>
-          ${p.role === 'owner' ? `<div class="small muted" style="margin-top:6px">Full access to all sections and all outlets.</div>${!isMe ? `<div class="row" style="gap:8px;margin-top:6px"><button type="button" class="btn sm" data-act="saDemote" data-id="${p.id}">Change to Staff</button><button type="button" class="btn sm danger-solid" data-act="saDeleteUser" data-id="${p.id}">Delete</button></div>` : ''}` : `
-            <div style="margin-top:8px">
-              <div class="small muted">Staff sections (live on mobile)</div>
-              <div class="perm-grid">
-                ${STAFF_SECTIONS.map(([k, lbl]) => `<label class="perm-chip"><input type="checkbox" data-pperm="${p.id}" value="${k}" ${perms.includes(k) ? 'checked' : ''}>${lbl}</label>`).join('')}
-              </div>
-              <div class="small muted" style="margin-top:6px">Super Admin only (protected by RLS — promote to Super Admin to grant)</div>
-              <div class="perm-grid">
-                ${OWNER_ONLY_SECTIONS.map(([, lbl]) => `<label class="perm-chip readonly"><input type="checkbox" disabled>${lbl}</label>`).join('')}
-              </div>
-            </div>
-            <div style="margin-top:8px">
-              <div class="small muted">Outlet access</div>
-              <div class="perm-grid">
-                <label class="perm-chip"><input type="checkbox" data-pout="${p.id}" value="any" ${allOut ? 'checked' : ''}>All outlets</label>
-                ${activeOutlets.map(o => `<label class="perm-chip"><input type="checkbox" data-pout="${p.id}" value="${esc(o)}" ${!allOut && outs.includes(o) ? 'checked' : ''}>${esc(o)}</label>`).join('')}
-              </div>
-            </div>
-            <div class="row" style="gap:8px;margin-top:10px">
-              <button type="button" class="btn sm pri" data-act="saSaveProf" data-id="${p.id}">Save access</button>
-              ${p.active ? `<button type="button" class="btn sm danger" data-act="sbBlock" data-id="${p.id}">Block</button>` : `<button type="button" class="btn sm pri" data-act="sbApprove" data-id="${p.id}">Approve</button>`}
-              <button type="button" class="btn sm" data-act="saPromote" data-id="${p.id}">Make Super Admin</button>
-              <button type="button" class="btn sm danger-solid" data-act="saDeleteUser" data-id="${p.id}">Delete</button>
-            </div>
-          `}
-        </div>`;
-      }).join('') : '<div class="empty">No user accounts yet.</div>'}
-      <div class="note">Deleting a user permanently removes their login, profile, and unapproved submissions. Approved sales, purchases, and POS orders stay intact.</div>
+      ${profs.length ? `
+        ${owners.length ? `<div class="user-group-title">Super Admins (${owners.length})</div>${owners.map(p => renderUserCard(p, activeOutlets)).join('')}` : ''}
+        ${activeStaff.length ? `<div class="user-group-title">Active Staff (${activeStaff.length})</div>${activeStaff.map(p => renderUserCard(p, activeOutlets)).join('')}` : ''}
+        ${blockedStaff.length ? `<div class="user-group-title warn">Blocked / Waiting Approval (${blockedStaff.length})</div>${blockedStaff.map(p => renderUserCard(p, activeOutlets)).join('')}` : ''}
+      ` : '<div class="empty">No user accounts yet.</div>'}
+      <div class="note"><b>Block</b> moves a user to <i>Blocked / Waiting Approval</i> and pauses their access immediately. <b>Delete</b> permanently removes their login, profile, and unapproved submissions (approved sales, purchases, and POS orders stay intact).</div>
     </div>
     <div class="card sec">
       <h2>Entries waiting (${pend.length})</h2>
@@ -190,52 +236,94 @@ export function vSuperAdmin(v) {
         render();
       }
       if (a === 'saSaveProf') {
+        b.disabled = true;
         const perms = [...v.querySelectorAll(`input[data-pperm="${id}"]:checked`)].map(c => c.value);
         let outs = [...v.querySelectorAll(`input[data-pout="${id}"]:checked`)].map(c => c.value);
         if (!outs.length || outs.includes('any')) outs = ['any'];
         const primaryOutlet = outs.includes('any') ? 'any' : outs[0];
-        const { error } = await S.sb.from('profiles').update({ permissions: perms, outlets: outs, outlet: primaryOutlet, updated_at: new Date().toISOString() }).eq('id', id);
+        const { data: updated, error } = await S.sb.from('profiles')
+          .update({ permissions: perms, outlets: outs, outlet: primaryOutlet, updated_at: new Date().toISOString() })
+          .eq('id', id)
+          .select(PROFILE_COLS)
+          .maybeSingle();
         if (error) throw error;
-        const p = S.sbProfiles.find(x => x.id === id);
-        if (p) { p.permissions = perms; p.outlets = outs; p.outlet = primaryOutlet; }
+        if (!updated) throw new Error('Could not save access (database returned 0 updated rows).');
+        const idx = S.sbProfiles.findIndex(x => x.id === id);
+        if (idx >= 0) S.sbProfiles[idx] = updated;
         toast('Access permissions saved (synced live)');
         render();
       }
       if (a === 'saDeleteUser') {
-        armDelete(b, async () => {
-          b.disabled = true;
+        const target = (S.sbProfiles || []).find(x => x.id === id);
+        if (!target) return;
+        showDeleteUserModal(target, async () => {
           const { data: res, error } = await S.sb.rpc('admin_delete_user', { p_user_id: id });
           if (error) throw error;
-          S.sbProfiles = (S.sbProfiles || []).filter(x => x.id !== id);
-          S.sbInbox = (S.sbInbox || []).filter(x => x.submitted_by !== id);
-          toast(res && res.deleted ? 'User permanently deleted' : 'User removed');
+          if (!res || res.deleted !== true) {
+            throw new Error((res && res.reason === 'not_found') ? 'User was not found in database. Press Refresh.' : 'Database did not confirm deletion.');
+          }
+          await sbLoadOwnerData();
+          toast('User permanently deleted');
           render();
         });
       }
       if (a === 'sbApprove' || a === 'sbBlock') {
+        b.disabled = true;
         const active = a === 'sbApprove';
-        const { error } = await S.sb.from('profiles').update({ active, updated_at: new Date().toISOString() }).eq('id', id);
+        const { data: updated, error } = await S.sb.from('profiles')
+          .update({ active, updated_at: new Date().toISOString() })
+          .eq('id', id)
+          .select(PROFILE_COLS)
+          .maybeSingle();
         if (error) throw error;
-        const p = S.sbProfiles.find(x => x.id === id); if (p) p.active = active;
-        toast(active ? 'Staff approved' : 'Staff blocked'); render();
+        if (!updated) throw new Error('Database did not update this user (0 rows changed). Check Super Admin permission.');
+        const idx = S.sbProfiles.findIndex(x => x.id === id);
+        if (idx >= 0) S.sbProfiles[idx] = updated;
+        toast(updated.active ? 'Staff approved / unblocked' : 'Staff blocked');
+        render();
       }
       if (a === 'saPromote' || a === 'saDemote') {
         armDelete(b, async () => {
+          b.disabled = true;
           const role = a === 'saPromote' ? 'owner' : 'staff';
-          const { error } = await S.sb.from('profiles').update({ role, active: true, updated_at: new Date().toISOString() }).eq('id', id);
+          const { data: updated, error } = await S.sb.from('profiles')
+            .update({ role, active: true, updated_at: new Date().toISOString() })
+            .eq('id', id)
+            .select(PROFILE_COLS)
+            .maybeSingle();
           if (error) throw error;
-          const p = S.sbProfiles.find(x => x.id === id); if (p) { p.role = role; p.active = true; }
-          toast(role === 'owner' ? 'Promoted to Super Admin' : 'Changed to Staff'); render();
+          if (!updated) throw new Error('Database did not update this role (0 rows changed).');
+          const idx = S.sbProfiles.findIndex(x => x.id === id);
+          if (idx >= 0) S.sbProfiles[idx] = updated;
+          toast(updated.role === 'owner' ? 'Promoted to Super Admin' : 'Changed to Staff');
+          render();
         });
       }
       if (a === 'sbImp' || a === 'sbRej') {
-        const it = (S.sbInbox || []).find(x => x.id === id); if (!it) return; b.disabled = true;
+        const it = (S.sbInbox || []).find(x => x.id === id); if (!it) return;
         if (a === 'sbImp') {
+          if (isDupSale({ type: it.type, id: 'sb_' + id, payload: it.payload || {} })) {
+            armDelete(b, async () => {
+              b.disabled = true;
+              const m = await importEntry('manual', { id: 'sb_' + id, type: it.type, staffName: it.staff_name || 'Staff', payload: it.payload || {} });
+              const { error: uErr } = await S.sb.from('staff_submissions').update({ status: 'imported', reviewed_by: S.me.id, reviewed_at: new Date().toISOString() }).eq('id', id);
+              if (uErr) throw uErr;
+              await sbLoadOwnerData();
+              toast('Added: ' + m); render();
+            });
+            toast('A report already exists for this day & outlet — tap Confirm? to add anyway');
+            return;
+          }
+          b.disabled = true;
           const m = await importEntry('manual', { id: 'sb_' + id, type: it.type, staffName: it.staff_name || 'Staff', payload: it.payload || {} });
-          await S.sb.from('staff_submissions').update({ status: 'imported', reviewed_by: S.me.id, reviewed_at: new Date().toISOString() }).eq('id', id);
-          it.status = 'imported'; toast('Added: ' + m); render();
+          const { error: uErr } = await S.sb.from('staff_submissions').update({ status: 'imported', reviewed_by: S.me.id, reviewed_at: new Date().toISOString() }).eq('id', id);
+          if (uErr) throw uErr;
+          await sbLoadOwnerData();
+          toast('Added: ' + m); render();
         } else {
-          await S.sb.from('staff_submissions').update({ status: 'rejected', reviewed_by: S.me.id, reviewed_at: new Date().toISOString() }).eq('id', id);
+          b.disabled = true;
+          const { error: uErr } = await S.sb.from('staff_submissions').update({ status: 'rejected', reviewed_by: S.me.id, reviewed_at: new Date().toISOString() }).eq('id', id);
+          if (uErr) throw uErr;
           it.status = 'rejected'; toast('Rejected'); render();
         }
       }

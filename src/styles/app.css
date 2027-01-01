@@ -123,6 +123,12 @@ td.rem{background:var(--accent-soft)}
 .perm-chip.readonly input{cursor:not-allowed}
 .btn.danger-solid{background:var(--bad);color:#fff;border-color:var(--bad)}
 .btn.danger-solid:hover{filter:brightness(1.07)}
+.auth-gate{max-width:440px;margin:28px auto 0}
+.auth-gate .hero{margin-bottom:14px}
+.auth-err{margin:8px 0;padding:8px 10px;border-radius:8px;background:var(--bad-soft);color:var(--bad);font-size:12px;border:1px solid var(--bad)}
+.user-group-title{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);margin:14px 0 4px;padding-bottom:4px;border-bottom:1px solid var(--line)}
+.user-group-title:first-of-type{margin-top:6px}
+.user-group-title.warn{color:var(--warn)}
 @media (prefers-reduced-motion:no-preference){.card{transition:border-color .15s,transform .1s}}
 
 /* ---- Super Admin, POS & Offline Queue ---- */

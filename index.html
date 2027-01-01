@@ -137,6 +137,12 @@ td.rem{background:var(--accent-soft)}
 .perm-chip.readonly input{cursor:not-allowed}
 .btn.danger-solid{background:var(--bad);color:#fff;border-color:var(--bad)}
 .btn.danger-solid:hover{filter:brightness(1.07)}
+.auth-gate{max-width:440px;margin:28px auto 0}
+.auth-gate .hero{margin-bottom:14px}
+.auth-err{margin:8px 0;padding:8px 10px;border-radius:8px;background:var(--bad-soft);color:var(--bad);font-size:12px;border:1px solid var(--bad)}
+.user-group-title{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);margin:14px 0 4px;padding-bottom:4px;border-bottom:1px solid var(--line)}
+.user-group-title:first-of-type{margin-top:6px}
+.user-group-title.warn{color:var(--warn)}
 @media (prefers-reduced-motion:no-preference){.card{transition:border-color .15s,transform .1s}}
 
 /* ---- Super Admin, POS & Offline Queue ---- */
@@ -1641,6 +1647,84 @@ function bindPosEvents(v, d) {
     }
   };
 }
+function showDeleteUserModal(p, onConfirm) {
+  let el = $('#deleteUserModal');
+  if (el) el.remove();
+  el = document.createElement('div');
+  el.id = 'deleteUserModal';
+  el.className = 'modal-wrap';
+  el.innerHTML = `<div class="modal-card">
+    <h2 style="margin-bottom:6px;color:var(--bad)">Delete user permanently?</h2>
+    <p class="small" style="margin:0 0 8px">You are about to permanently delete <b>${esc(p.full_name || p.email || 'User')}</b>${p.email ? ` (${esc(p.email)})` : ''}.</p>
+    <div class="note" style="margin:0 0 12px">This removes their login, profile, and unapproved submissions. Approved sales, purchases, and POS orders stay safe.</div>
+    <div id="delUserErr" class="auth-err" hidden></div>
+    <div class="row" style="justify-content:flex-end;gap:8px">
+      <button type="button" class="btn sm" data-du="cancel">Cancel</button>
+      <button type="button" class="btn sm danger-solid" data-du="confirm">Permanently Delete</button>
+    </div>
+  </div>`;
+  document.body.appendChild(el);
+  el.addEventListener('click', async e => {
+    if (e.target === el) { el.remove(); return; }
+    const btn = e.target.closest('[data-du]');
+    if (!btn) return;
+    if (btn.dataset.du === 'cancel') { el.remove(); return; }
+    const errEl = $('#delUserErr');
+    btn.disabled = true;
+    btn.textContent = 'Deleting…';
+    if (errEl) errEl.hidden = true;
+    try {
+      await onConfirm();
+      el.remove();
+    } catch (err) {
+      btn.disabled = false;
+      btn.textContent = 'Permanently Delete';
+      if (errEl) { errEl.hidden = false; errEl.textContent = (err && err.message) || 'Could not delete user'; }
+    }
+  });
+}
+
+function renderUserCard(p, activeOutlets) {
+  const isMe = S.me && p.id === S.me.id;
+  const perms = normalizePermissions(p.role, p.permissions);
+  const outs = normalizeOutlets(p);
+  const allOut = outs.includes('any');
+  return `<div class="srow" data-prof="${p.id}">
+    <div class="row" style="gap:8px">
+      <b>${esc(p.full_name || p.email || 'User')}</b>
+      <span class="tag ${p.role === 'owner' ? 'ok' : p.active ? 'ok' : 'low'}">${p.role === 'owner' ? 'Super Admin' : p.active ? 'Active' : 'Blocked / Waiting'}</span>
+      ${isMe ? '<span class="small muted">(you)</span>' : ''}
+      <span class="sp"></span>
+      <span class="small muted">${esc(p.email || '')}</span>
+    </div>
+    ${p.role === 'owner' ? `<div class="small muted" style="margin-top:6px">Full access to all sections and all outlets.</div>${!isMe ? `<div class="row" style="gap:8px;margin-top:6px"><button type="button" class="btn sm" data-act="saDemote" data-id="${p.id}">Change to Staff</button><button type="button" class="btn sm danger-solid" data-act="saDeleteUser" data-id="${p.id}">Delete</button></div>` : ''}` : `
+      <div style="margin-top:8px">
+        <div class="small muted">Staff sections (live on mobile)</div>
+        <div class="perm-grid">
+          ${STAFF_SECTIONS.map(([k, lbl]) => `<label class="perm-chip"><input type="checkbox" data-pperm="${p.id}" value="${k}" ${perms.includes(k) ? 'checked' : ''}>${lbl}</label>`).join('')}
+        </div>
+        <div class="small muted" style="margin-top:6px">Super Admin only (protected by RLS — promote to Super Admin to grant)</div>
+        <div class="perm-grid">
+          ${OWNER_ONLY_SECTIONS.map(([, lbl]) => `<label class="perm-chip readonly"><input type="checkbox" disabled>${lbl}</label>`).join('')}
+        </div>
+      </div>
+      <div style="margin-top:8px">
+        <div class="small muted">Outlet access</div>
+        <div class="perm-grid">
+          <label class="perm-chip"><input type="checkbox" data-pout="${p.id}" value="any" ${allOut ? 'checked' : ''}>All outlets</label>
+          ${activeOutlets.map(o => `<label class="perm-chip"><input type="checkbox" data-pout="${p.id}" value="${esc(o)}" ${!allOut && outs.includes(o) ? 'checked' : ''}>${esc(o)}</label>`).join('')}
+        </div>
+      </div>
+      <div class="row" style="gap:8px;margin-top:10px">
+        <button type="button" class="btn sm pri" data-act="saSaveProf" data-id="${p.id}">Save access</button>
+        ${p.active ? `<button type="button" class="btn sm danger" data-act="sbBlock" data-id="${p.id}">Block</button>` : `<button type="button" class="btn sm pri" data-act="sbApprove" data-id="${p.id}">Approve / Unblock</button>`}
+        <button type="button" class="btn sm" data-act="saPromote" data-id="${p.id}">Make Super Admin</button>
+        <button type="button" class="btn sm danger-solid" data-act="saDeleteUser" data-id="${p.id}">Delete</button>
+      </div>
+    `}
+  </div>`;
+}
+
 function vSuperAdmin(v) {
   if (!S.adminSub) S.adminSub = 'staff';
   const sub = S.adminSub;
@@ -1723,6 +1807,9 @@ function vSuperAdmin(v) {
     return;
   }
 
+  const owners = profs.filter(p => p.role === 'owner');
+  const activeStaff = profs.filter(p => p.role !== 'owner' && p.active);
+  const blockedStaff = profs.filter(p => p.role !== 'owner' && !p.active);
   v.innerHTML = `${header}
     <div class="card">
       <b>Granular Role, Section &amp; Outlet Access</b>
@@ -1734,47 +1821,12 @@ function vSuperAdmin(v) {
         <span class="sp"></span>
         <button type="button" class="btn sm" data-act="saReloadCloud">Refresh</button>
       </div>
-      ${profs.length ? profs.map(p => {
-        const isMe = S.me && p.id === S.me.id;
-        const perms = normalizePermissions(p.role, p.permissions);
-        const outs = normalizeOutlets(p);
-        const allOut = outs.includes('any');
-        return `<div class="srow" data-prof="${p.id}">
-          <div class="row" style="gap:8px">
-            <b>${esc(p.full_name || p.email || 'User')}</b>
-            <span class="tag ${p.role === 'owner' ? 'ok' : p.active ? 'ok' : 'low'}">${p.role === 'owner' ? 'Super Admin' : p.active ? 'Active' : 'Pending / Blocked'}</span>
-            ${isMe ? '<span class="small muted">(you)</span>' : ''}
-            <span class="sp"></span>
-            <span class="small muted">${esc(p.email || '')}</span>
-          </div>
-          ${p.role === 'owner' ? `<div class="small muted" style="margin-top:6px">Full access to all sections and all outlets.</div>${!isMe ? `<div class="row" style="gap:8px;margin-top:6px"><button type="button" class="btn sm" data-act="saDemote" data-id="${p.id}">Change to Staff</button><button type="button" class="btn sm danger-solid" data-act="saDeleteUser" data-id="${p.id}">Delete</button></div>` : ''}` : `
-            <div style="margin-top:8px">
-              <div class="small muted">Staff sections (live on mobile)</div>
-              <div class="perm-grid">
-                ${STAFF_SECTIONS.map(([k, lbl]) => `<label class="perm-chip"><input type="checkbox" data-pperm="${p.id}" value="${k}" ${perms.includes(k) ? 'checked' : ''}>${lbl}</label>`).join('')}
-              </div>
-              <div class="small muted" style="margin-top:6px">Super Admin only (protected by RLS — promote to Super Admin to grant)</div>
-              <div class="perm-grid">
-                ${OWNER_ONLY_SECTIONS.map(([, lbl]) => `<label class="perm-chip readonly"><input type="checkbox" disabled>${lbl}</label>`).join('')}
-              </div>
-            </div>
-            <div style="margin-top:8px">
-              <div class="small muted">Outlet access</div>
-              <div class="perm-grid">
-                <label class="perm-chip"><input type="checkbox" data-pout="${p.id}" value="any" ${allOut ? 'checked' : ''}>All outlets</label>
-                ${activeOutlets.map(o => `<label class="perm-chip"><input type="checkbox" data-pout="${p.id}" value="${esc(o)}" ${!allOut && outs.includes(o) ? 'checked' : ''}>${esc(o)}</label>`).join('')}
-              </div>
-            </div>
-            <div class="row" style="gap:8px;margin-top:10px">
-              <button type="button" class="btn sm pri" data-act="saSaveProf" data-id="${p.id}">Save access</button>
-              ${p.active ? `<button type="button" class="btn sm danger" data-act="sbBlock" data-id="${p.id}">Block</button>` : `<button type="button" class="btn sm pri" data-act="sbApprove" data-id="${p.id}">Approve</button>`}
-              <button type="button" class="btn sm" data-act="saPromote" data-id="${p.id}">Make Super Admin</button>
-              <button type="button" class="btn sm danger-solid" data-act="saDeleteUser" data-id="${p.id}">Delete</button>
-            </div>
-          `}
-        </div>`;
-      }).join('') : '<div class="empty">No user accounts yet.</div>'}
-      <div class="note">Deleting a user permanently removes their login, profile, and unapproved submissions. Approved sales, purchases, and POS orders stay intact.</div>
+      ${profs.length ? `
+        ${owners.length ? `<div class="user-group-title">Super Admins (${owners.length})</div>${owners.map(p => renderUserCard(p, activeOutlets)).join('')}` : ''}
+        ${activeStaff.length ? `<div class="user-group-title">Active Staff (${activeStaff.length})</div>${activeStaff.map(p => renderUserCard(p, activeOutlets)).join('')}` : ''}
+        ${blockedStaff.length ? `<div class="user-group-title warn">Blocked / Waiting Approval (${blockedStaff.length})</div>${blockedStaff.map(p => renderUserCard(p, activeOutlets)).join('')}` : ''}
+      ` : '<div class="empty">No user accounts yet.</div>'}
+      <div class="note"><b>Block</b> moves a user to <i>Blocked / Waiting Approval</i> and pauses their access immediately. <b>Delete</b> permanently removes their login, profile, and unapproved submissions (approved sales, purchases, and POS orders stay intact).</div>
     </div>
     <div class="card sec">
       <h2>Entries waiting (${pend.length})</h2>
@@ -1829,52 +1881,94 @@ function vSuperAdmin(v) {
         render();
       }
       if (a === 'saSaveProf') {
+        b.disabled = true;
         const perms = [...v.querySelectorAll(`input[data-pperm="${id}"]:checked`)].map(c => c.value);
         let outs = [...v.querySelectorAll(`input[data-pout="${id}"]:checked`)].map(c => c.value);
         if (!outs.length || outs.includes('any')) outs = ['any'];
         const primaryOutlet = outs.includes('any') ? 'any' : outs[0];
-        const { error } = await S.sb.from('profiles').update({ permissions: perms, outlets: outs, outlet: primaryOutlet, updated_at: new Date().toISOString() }).eq('id', id);
+        const { data: updated, error } = await S.sb.from('profiles')
+          .update({ permissions: perms, outlets: outs, outlet: primaryOutlet, updated_at: new Date().toISOString() })
+          .eq('id', id)
+          .select(PROFILE_COLS)
+          .maybeSingle();
         if (error) throw error;
-        const p = S.sbProfiles.find(x => x.id === id);
-        if (p) { p.permissions = perms; p.outlets = outs; p.outlet = primaryOutlet; }
+        if (!updated) throw new Error('Could not save access (database returned 0 updated rows).');
+        const idx = S.sbProfiles.findIndex(x => x.id === id);
+        if (idx >= 0) S.sbProfiles[idx] = updated;
         toast('Access permissions saved (synced live)');
         render();
       }
       if (a === 'saDeleteUser') {
-        armDelete(b, async () => {
-          b.disabled = true;
+        const target = (S.sbProfiles || []).find(x => x.id === id);
+        if (!target) return;
+        showDeleteUserModal(target, async () => {
           const { data: res, error } = await S.sb.rpc('admin_delete_user', { p_user_id: id });
           if (error) throw error;
-          S.sbProfiles = (S.sbProfiles || []).filter(x => x.id !== id);
-          S.sbInbox = (S.sbInbox || []).filter(x => x.submitted_by !== id);
-          toast(res && res.deleted ? 'User permanently deleted' : 'User removed');
+          if (!res || res.deleted !== true) {
+            throw new Error((res && res.reason === 'not_found') ? 'User was not found in database. Press Refresh.' : 'Database did not confirm deletion.');
+          }
+          await sbLoadOwnerData();
+          toast('User permanently deleted');
           render();
         });
       }
       if (a === 'sbApprove' || a === 'sbBlock') {
+        b.disabled = true;
         const active = a === 'sbApprove';
-        const { error } = await S.sb.from('profiles').update({ active, updated_at: new Date().toISOString() }).eq('id', id);
+        const { data: updated, error } = await S.sb.from('profiles')
+          .update({ active, updated_at: new Date().toISOString() })
+          .eq('id', id)
+          .select(PROFILE_COLS)
+          .maybeSingle();
         if (error) throw error;
-        const p = S.sbProfiles.find(x => x.id === id); if (p) p.active = active;
-        toast(active ? 'Staff approved' : 'Staff blocked'); render();
+        if (!updated) throw new Error('Database did not update this user (0 rows changed). Check Super Admin permission.');
+        const idx = S.sbProfiles.findIndex(x => x.id === id);
+        if (idx >= 0) S.sbProfiles[idx] = updated;
+        toast(updated.active ? 'Staff approved / unblocked' : 'Staff blocked');
+        render();
       }
       if (a === 'saPromote' || a === 'saDemote') {
         armDelete(b, async () => {
+          b.disabled = true;
           const role = a === 'saPromote' ? 'owner' : 'staff';
-          const { error } = await S.sb.from('profiles').update({ role, active: true, updated_at: new Date().toISOString() }).eq('id', id);
+          const { data: updated, error } = await S.sb.from('profiles')
+            .update({ role, active: true, updated_at: new Date().toISOString() })
+            .eq('id', id)
+            .select(PROFILE_COLS)
+            .maybeSingle();
           if (error) throw error;
-          const p = S.sbProfiles.find(x => x.id === id); if (p) { p.role = role; p.active = true; }
-          toast(role === 'owner' ? 'Promoted to Super Admin' : 'Changed to Staff'); render();
+          if (!updated) throw new Error('Database did not update this role (0 rows changed).');
+          const idx = S.sbProfiles.findIndex(x => x.id === id);
+          if (idx >= 0) S.sbProfiles[idx] = updated;
+          toast(updated.role === 'owner' ? 'Promoted to Super Admin' : 'Changed to Staff');
+          render();
         });
       }
       if (a === 'sbImp' || a === 'sbRej') {
-        const it = (S.sbInbox || []).find(x => x.id === id); if (!it) return; b.disabled = true;
+        const it = (S.sbInbox || []).find(x => x.id === id); if (!it) return;
         if (a === 'sbImp') {
+          if (isDupSale({ type: it.type, id: 'sb_' + id, payload: it.payload || {} })) {
+            armDelete(b, async () => {
+              b.disabled = true;
+              const m = await importEntry('manual', { id: 'sb_' + id, type: it.type, staffName: it.staff_name || 'Staff', payload: it.payload || {} });
+              const { error: uErr } = await S.sb.from('staff_submissions').update({ status: 'imported', reviewed_by: S.me.id, reviewed_at: new Date().toISOString() }).eq('id', id);
+              if (uErr) throw uErr;
+              await sbLoadOwnerData();
+              toast('Added: ' + m); render();
+            });
+            toast('A report already exists for this day & outlet — tap Confirm? to add anyway');
+            return;
+          }
+          b.disabled = true;
           const m = await importEntry('manual', { id: 'sb_' + id, type: it.type, staffName: it.staff_name || 'Staff', payload: it.payload || {} });
-          await S.sb.from('staff_submissions').update({ status: 'imported', reviewed_by: S.me.id, reviewed_at: new Date().toISOString() }).eq('id', id);
-          it.status = 'imported'; toast('Added: ' + m); render();
+          const { error: uErr } = await S.sb.from('staff_submissions').update({ status: 'imported', reviewed_by: S.me.id, reviewed_at: new Date().toISOString() }).eq('id', id);
+          if (uErr) throw uErr;
+          await sbLoadOwnerData();
+          toast('Added: ' + m); render();
         } else {
-          await S.sb.from('staff_submissions').update({ status: 'rejected', reviewed_by: S.me.id, reviewed_at: new Date().toISOString() }).eq('id', id);
+          b.disabled = true;
+          const { error: uErr } = await S.sb.from('staff_submissions').update({ status: 'rejected', reviewed_by: S.me.id, reviewed_at: new Date().toISOString() }).eq('id', id);
+          if (uErr) throw uErr;
           it.status = 'rejected'; toast('Rejected'); render();
         }
       }
@@ -1947,7 +2041,8 @@ function vStaffOfflineKeys(v, header) {
     } catch (err) { toast('Could not complete: ' + (err.message || 'error')); }
   };
 }
-let TABS=[['dash','Home'],['pos','POS'],['sales','Sales'],['purchase','Buy'],['stock','Stock'],['outlook','Outlook'],['records','Records'],['setup','Setup'],['staff','Admin']];
+const ADMIN_TABS=[['dash','Home'],['pos','POS'],['sales','Sales'],['purchase','Buy'],['stock','Stock'],['outlook','Outlook'],['records','Records'],['setup','Setup'],['staff','Admin']];
+let TABS=[];
 const $=(s,r=document)=>r.querySelector(s);
 const lsGet=(k,d)=>{try{const v=localStorage.getItem(k);return v==null?d:v}catch(e){return d}};
 const lsSet=(k,v)=>{try{localStorage.setItem(k,v);return true}catch(e){if(e&&(e.name==='QuotaExceededError'||e.code===22)){toast('Storage almost full! Download a backup and clear old edit history.')}return false}};
@@ -2096,7 +2191,7 @@ const Store={
 function setPill(){const p=$('#syncPill');if(!p)return;const m=S.mode,q=(S.syncQueue||[]).length,off=!navigator.onLine;
   const ok=(m==='cloud'||m==='supabase'||m==='file')&&!off&&!q;
   const dotCls=off?'bad':ok?'':' off';
-  const lbl=S.syncBusy?`Syncing ${q}…`:off?(q?`Offline · ${q} queued`:'Offline mode'):q?`Pending sync (${q})`:m==='supabase'?'Cloud synced · '+(S.role==='staff'?'Staff':'Admin'):m==='cloud'?'Shared across devices':m==='file'?'Staff file · sends by WhatsApp':m==='local'?'This device only':'Connecting…';
+  const lbl=S.syncBusy?`Syncing ${q}…`:off?(q?`Offline · ${q} queued`:'Offline mode'):q?`Pending sync (${q})`:m==='supabase'?'Cloud synced · '+(S.role==='staff'?'Staff':'Admin'):m==='cloud'?'Shared across devices':m==='file'?'Staff file · sends by WhatsApp':m==='auth'?'Sign in required':m==='local'?'This device only':'Connecting…';
   p.innerHTML='<i class="dot '+dotCls+'"></i><span>'+lbl+'</span>';
   p.style.cursor=q&&!off?'pointer':'default';
   p.onclick=q&&!off?()=>flushSyncQueue(true):null;
@@ -2116,15 +2211,77 @@ async function loadSupabaseClient(cfg){
   return _sbMod.createClient(cfg.url,cfg.anonKey,{auth:{persistSession:true,autoRefreshToken:true}});
 }
 function stopSupabaseRealtime(){if(S.sb&&S.sbSub){try{S.sb.removeChannel(S.sbSub)}catch(e){}S.sbSub=null}}
+function startAuthGate(errMsg){
+  S.mode='auth';S.role='guest';S.authErr=errMsg||'';
+  S.sbProfile=null;S.st=null;S.me=null;
+  TABS=[];
+  setPill();render();
+}
+function renderAuthGate(v){
+  const tb=$('#tabs');if(tb){tb.hidden=true;tb.innerHTML=''}
+  const cfg=getCloudCfg()||{url:'',anonKey:''};
+  v.innerHTML=`<div class="auth-gate">
+    <div class="hero"><div class="ht"><h1>CP Five Star</h1><p>Sign in with your account to access your assigned counter and tools.</p></div><div class="art">${ART.burger}${ART.cup}</div></div>
+    <div class="card">
+      <h2 style="margin-bottom:4px">Sign in</h2>
+      <div class="small muted" style="margin-bottom:10px">${cfg.url?'Connected to Beach Café Supabase Cloud.':'Configure Cloud Sync to sign in.'}</div>
+      ${S.authErr?`<div class="auth-err" id="agErr">${esc(S.authErr)}</div>`:'<div class="auth-err" id="agErr" hidden></div>'}
+      <form id="authForm" onsubmit="return false" autocomplete="on">
+        <label class="f" style="margin-bottom:8px">Full name (only for new account)<input id="agName" placeholder="e.g. Karim / Md. Hasan Miah" autocomplete="name"></label>
+        <label class="f" style="margin-bottom:8px">Email<input id="agEmail" type="email" placeholder="you@example.com" autocomplete="email" required></label>
+        <label class="f" style="margin-bottom:12px">Password<input id="agPass" type="password" placeholder="Min 6 characters" autocomplete="current-password" required></label>
+        <div class="row">
+          <button type="submit" class="btn pri" style="flex:1" data-ag="signin">Sign in</button>
+          <button type="button" class="btn" style="flex:1" data-ag="signup">Create account</button>
+        </div>
+      </form>
+      <div class="note" style="margin-top:10px">New staff accounts start as <b>Waiting for approval</b> until the owner approves them and assigns sections &amp; outlets.</div>
+    </div>
+    <div class="row" style="justify-content:center;margin-top:12px;gap:14px">
+      ${S.authErr?'<button type="button" class="btn sm" data-ag="retry">Retry connection</button>':''}
+      <button type="button" class="btn sm" data-ag="offline">Use offline on this device only</button>
+    </div>
+  </div>`;
+  const showErr=m=>{const el=$('#agErr');if(el){el.hidden=!m;el.textContent=m||''}};
+  const doAuth=async mode=>{
+    const email=(($('#agEmail')||{}).value||'').trim();
+    const password=(($('#agPass')||{}).value||'');
+    const fullName=(($('#agName')||{}).value||'').trim();
+    if(!email||password.length<6){showErr('Enter a valid email and password (6+ characters).');return}
+    showErr('');
+    const btns=[...v.querySelectorAll('[data-ag="signin"],[data-ag="signup"]')];
+    btns.forEach(x=>x.disabled=true);
+    try{
+      if(!S.sb)S.sb=await loadSupabaseClient(cfg);
+      const fn=mode==='signup'?S.sb.auth.signUp({email,password,options:fullName?{data:{full_name:fullName}}:undefined}):S.sb.auth.signInWithPassword({email,password});
+      const {data,error}=await fn;
+      if(error)throw error;
+      if(data.session){await attachSupabaseSession(data.session);toast('Signed in!')}
+      else{showErr('');toast('Account created! Confirm your email, then sign in.');btns.forEach(x=>x.disabled=false)}
+    }catch(err){
+      btns.forEach(x=>x.disabled=false);
+      showErr(err.message||'Sign in failed. Please check your email and password.');
+    }
+  };
+  const form=$('#authForm');
+  if(form)form.onsubmit=e=>{e.preventDefault();doAuth('signin')};
+  v.onclick=e=>{
+    const b=e.target.closest('[data-ag]');if(!b)return;
+    if(b.dataset.ag==='signin')doAuth('signin');
+    if(b.dataset.ag==='signup')doAuth('signup');
+    if(b.dataset.ag==='retry'){S.mode='loading';TABS=[];render();initSupabase(cfg)}
+    if(b.dataset.ag==='offline'){setCloudCfg(null);startLocal();toast('Switched to offline local mode')}
+  };
+}
 async function initSupabase(cfg){
   try{
     const sb=await loadSupabaseClient(cfg);
     S.sb=sb;
     const {data:{session}}=await sb.auth.getSession();
-    if(!session){startLocal();return false}
+    if(!session){startAuthGate();return false}
     await attachSupabaseSession(session);
     return true;
-  }catch(err){console.warn('supabase init',err);startLocal();return false}
+  }catch(err){console.warn('supabase init',err);startAuthGate('Could not connect to Cloud: '+(err.message||'check internet connection'));return false}
 }
 const PROFILE_COLS='id,full_name,email,role,outlet,outlets,permissions,active,created_at,updated_at';
 const SUB_COLS='id,type,outlet,entry_date,staff_name,payload,status,submitted_by,created_at,reviewed_at';
@@ -2147,10 +2304,11 @@ function staffSoftRender(){
 async function handleDeletedOwnAccount(){
   stopSupabaseRealtime();
   if(S.sb){try{await S.sb.auth.signOut()}catch(e){}}
-  S.sbProfile=null;
-  S.st=null;
-  S.role='admin';
-  TABS=[['dash','Home'],['pos','POS'],['sales','Sales'],['purchase','Buy'],['stock','Stock'],['outlook','Outlook'],['records','Records'],['setup','Setup'],['staff','Admin']];
+  if(getCloudCfg()&&/^https?:$/.test(location.protocol)){
+    startAuthGate('Your account was removed by the owner.');
+    return;
+  }
+  S.sbProfile=null;S.st=null;S.role='admin';TABS=[...ADMIN_TABS];
   if(!TABS.some(x=>x[0]===S.tab))S.tab='dash';
   startLocal();
   toast('Your account was removed by the owner.');
@@ -2160,7 +2318,7 @@ async function applyStaffProfile(prof,notify){
   if(prof.role==='owner'&&prof.active){
     S.sbProfile=prof;S.who=prof.full_name||S.me.name||'Owner';
     S.role='admin';S.mode='supabase';
-    TABS=[['dash','Home'],['pos','POS'],['sales','Sales'],['purchase','Buy'],['stock','Stock'],['outlook','Outlook'],['records','Records'],['setup','Setup'],['staff','Admin']];
+    TABS=[...ADMIN_TABS];
     await sbLoadOwnerData();
     await flushSyncQueue(true);
     sbSubscribeOwner();
@@ -2233,18 +2391,18 @@ document.addEventListener('visibilitychange',()=>{
 async function attachSupabaseSession(session){
   const u=session.user;S.me={id:u.id,email:u.email||'',name:(u.user_metadata&&u.user_metadata.full_name)||u.email||'User'};
   const {data:prof,error:pErr}=await S.sb.from('profiles').select(PROFILE_COLS).eq('id',u.id).maybeSingle();
-  if(pErr||!prof){S.sbProfile=null;startLocal();toast('Account found, waiting for Supabase schema/profile setup.');return}
+  if(pErr||!prof){startAuthGate('Account found, waiting for profile setup. Please contact the owner.');return}
   S.sbProfile=prof;S.who=prof.full_name||S.me.name||'User';
   if(prof.role==='owner'&&prof.active){
-    S.role='admin';S.mode='supabase';TABS=[['dash','Home'],['pos','POS'],['sales','Sales'],['purchase','Buy'],['stock','Stock'],['outlook','Outlook'],['records','Records'],['setup','Setup'],['staff','Admin']];
+    S.role='admin';S.mode='supabase';TABS=[...ADMIN_TABS];
     await sbLoadOwnerData();
     await flushSyncQueue(true);
     sbSubscribeOwner();
     setPill();render();
   }else{
     S.role='staff';S.mode='supabase';
-    TABS=buildStaffTabs(prof);
-    if(!TABS.some(x=>x[0]===S.tab))S.tab=TABS[0][0];
+    TABS=prof.active?buildStaffTabs(prof):[];
+    if(TABS.length&&!TABS.some(x=>x[0]===S.tab))S.tab=TABS[0][0];
     S.st={uid:u.id,sb:true,ok:prof.active?{status:'active',name:prof.full_name||S.me.name,outlet:prof.outlet||'any',outlets:prof.outlets}:null,req:prof.active?null:{name:prof.full_name||S.me.name,device:'Cloud account'},main:null,stock:null,stats:null,items:[],sale:null,pur:null};
     COLS.forEach(c=>S.loaded[c]=true);
     if(prof.active){await Promise.all([sbLoadStaffCatalog(),sbLoadStaffPos(),sbLoadStaffItems()]);await flushSyncQueue(true)}
@@ -2329,7 +2487,9 @@ async function sbPushLocalData(){
   render();
 }
 function startLocal(){
-  S.mode='local';let d=null;try{d=JSON.parse(lsGet('cpfs-v1','null'))}catch(e){}
+  S.mode='local';S.role='admin';TABS=[...ADMIN_TABS];
+  if(!TABS.some(x=>x[0]===S.tab))S.tab='dash';
+  let d=null;try{d=JSON.parse(lsGet('cpfs-v1','null'))}catch(e){}
   if(d)Object.assign(S.data,d);
   if(!Array.isArray(S.data.pos))S.data.pos=[];
   COLS.forEach(c=>S.loaded[c]=true);setPill();render();
@@ -2356,7 +2516,11 @@ async function connect(){
   adminExtras(db);
   setPill();
 }
-setTimeout(()=>{if(S.mode==='loading')startLocal()},12000);
+setTimeout(()=>{
+  if(S.mode!=='loading')return;
+  if(getCloudCfg()&&/^https?:$/.test(location.protocol))startAuthGate('Connection timed out. Please sign in or retry.');
+  else startLocal();
+},12000);
 function ready(){return COLS.every(c=>S.loaded[c])}
 function softRender(){ if(S.role==='staff')return; if(S.tab==='sales'&&S.sale&&$('#salesForm'))return; if(S.tab==='purchase'&&S.pur&&$('#purForm'))return; if(S.tab==='stock'&&S.count&&$('#countForm'))return; render() }
 
@@ -2389,11 +2553,20 @@ function rangeDates(){
   return{from,to};
 }
 /* ---------------- tabs ---------------- */
-function drawTabs(){$('#tabs').hidden=false;const pn=S.role==='admin'?pendingItems().length:0;$('#tabs').innerHTML=TABS.map(([k,l])=>`<button data-tab="${k}" ${S.tab===k?'aria-current="page"':''}>${l}${k==='staff'&&pn?` <span class="bdg">${pn}</span>`:''}</button>`).join('')}
+function drawTabs(){
+  const tb=$('#tabs');
+  if(!tb)return;
+  if(S.mode==='loading'||S.mode==='auth'||!TABS.length){tb.hidden=true;tb.innerHTML='';return}
+  tb.hidden=false;
+  const pn=S.role==='admin'?pendingItems().length:0;
+  tb.innerHTML=TABS.map(([k,l])=>`<button data-tab="${k}" ${S.tab===k?'aria-current="page"':''}>${l}${k==='staff'&&pn?` <span class="bdg">${pn}</span>`:''}</button>`).join('');
+}
 $('#tabs').addEventListener('click',e=>{const b=e.target.closest('button');if(b)go(b.dataset.tab)});
 function go(t){S.tab=t;if(location.hash!=='#'+t)history.replaceState(null,'','#'+t);render();window.scrollTo(0,0)}
 function render(){
   drawTabs();const v=$('#view');
+  if(S.mode==='auth'){renderAuthGate(v);return}
+  if(S.mode==='loading'){v.innerHTML='<div class="card empty" style="max-width:420px;margin:40px auto">Connecting to Cloud…<div class="note">Please wait a moment while we verify your account.</div></div>';return}
   if(S.role==='staff'){if(S.tab==='pos'&&canAccessSection(S.sbProfile,'pos')){vPos(v);return}renderStaff(v);return}
   if(!ready()){v.innerHTML='<div class="empty">Loading your shop data…<div class="note">If this takes long, the shared database may be unavailable. The app will switch to this device after a few seconds.</div></div>';return}
   const fn={dash:vDash,pos:vPos,sales:vSales,purchase:vPurchase,stock:vStock,outlook:vOutlook,records:vRecords,setup:vSetup,staff:vSuperAdmin}[S.tab]||vDash;
@@ -2582,13 +2755,21 @@ async function importEntry(uid,it,manual){
       const posIds=Array.isArray(P.posIds)?[...new Set(P.posIds.filter(Boolean))]:[];
       if(posIds.length){s.src='staff+pos';s.posIds=posIds;s.posCount=posIds.length}else{s.src='staff'}
       await Store.save('sales',s);
+      let settledCount=0;
       if(posIds.length){
+        const missing=posIds.filter(pid=>!(S.data.pos||[]).some(o=>o&&o.id===pid));
+        if(missing.length&&S.mode==='supabase'&&S.sb){
+          try{
+            const {data:rows}=await S.sb.from('shop_docs').select('col,id,data').eq('col','pos').in('id',missing);
+            for(const r of rows||[]){const obj={...(r.data||{}),id:r.id};const a=S.data.pos,i=a.findIndex(x=>x.id===r.id);i<0?a.push(obj):a[i]=obj}
+          }catch(e){}
+        }
         for(const pid of posIds){
           const ord=(S.data.pos||[]).find(o=>o&&o.id===pid&&!o.settledSaleId);
-          if(ord)await Store.save('pos',{...ord,settledSaleId:s.id});
+          if(ord){await Store.save('pos',{...ord,settledSaleId:s.id});settledCount++}
         }
       }
-      msg=`${dlong(s.date)} · ${s.outlet} · sales ${money(calcSale(s).sales)}${posIds.length?` (${posIds.length} POS posted)`:''}`;
+      msg=`${dlong(s.date)} · ${s.outlet} · sales ${money(calcSale(s).sales)}${settledCount?` (${settledCount} POS posted)`:''}`;
     }else{
       const u=draftToPur({id:'u_'+it.id,outlet:P.outlet,date:P.date,staff:by,lines:Object.fromEntries(Object.entries(P.lines||{}).map(([k,l])=>[k,{q:l.q,rate:l.rate}])),sup:Object.fromEntries(Object.entries(P.sup||{}).map(([k,l])=>[k,{q:l.q,rate:l.rate}])),dr:Object.fromEntries(Object.entries(P.dr||{}).map(([k,l])=>[k,{q:l.q,rate:l.rate}])),note:P.note||''});
       u.src='staff';await Store.save('purchases',u);msg=`${dlong(u.date)} · ${u.outlet} · purchase ${money(calcPur(u).total)}`;
@@ -2786,19 +2967,36 @@ function renderStaff(v){
 }
 const lockedOutlet=()=>{const list=allowedOutletList();return list.length===1?list[0]:null};
 const outletSel=(id,cur)=>{const list=allowedOutletList();const pick=list.includes(cur)?cur:(list[0]||OUTLETS[0]);return `<label class="f">Outlet name<select id="${id}" ${list.length===1?'disabled':''}>${list.map(o=>`<option ${pick===o?'selected':''}>${esc(o)}</option>`).join('')}</select></label>`};
+function staffPendingPosIds(){
+  const set=new Set();
+  const items=(S.st&&S.st.items)||[];
+  for(const it of items){
+    if(it.type!=='sale'||it.status==='rejected')continue;
+    if(it.status==='pending'){
+      for(const pid of (it.payload&&it.payload.posIds)||[])set.add(pid);
+    }
+  }
+  return set;
+}
 function loadPosIntoStaffSales(date,outlet){
   if(!S.st)return;
-  const pf=buildPosDayEndPrefill(S.data.pos||[],date,outlet,S.data.products,S.data.drinks,[]);
-  if(!pf.count){toast('No open POS orders for '+outlet+' on '+date);return}
-  const prev=S.st.sale||sdLoad('sale',null)||{};
+  const pendIds=staffPendingPosIds();
+  const avail=(S.data.pos||[]).filter(o=>o&&!pendIds.has(o.id));
+  const pf=buildPosDayEndPrefill(avail,date,outlet,S.data.products,S.data.drinks,[]);
+  if(!pf.count){
+    const allOpen=getOpenPosOrders(S.data.pos||[],S.data.sales||[],date,outlet);
+    if(allOpen.length&&allOpen.every(o=>pendIds.has(o.id))){toast('All open POS orders for '+outlet+' on '+date+' are already sent and waiting for approval.')}
+    else toast('No open POS orders for '+outlet+' on '+date);
+    return;
+  }
   S.st.sale={
-    eid:prev.eid||uid('e'),
+    eid:uid('e'),
     outlet,
     date,
     lines:pf.lines,
     drinks:pf.drinks,
-    exp:{...(prev.exp||{}),...(pf.exp||{})},
-    cash:{...(prev.cash||{}),...pf.cash},
+    exp:{...(pf.exp||{})},
+    cash:{...pf.cash},
     note:pf.note,
     posIds:pf.posIds,
     posTotal:pf.total
@@ -2829,12 +3027,14 @@ function vsSales(v,head){
   const st=S.st;if(!st.sale){st.sale=sdLoad('sale',null)||{eid:uid('e'),outlet:defaultOutlet(),date:today(),lines:{},drinks:{},exp:{},cash:{},note:'',posIds:[]}}
   const d=st.sale;if(lockedOutlet())d.outlet=lockedOutlet();else if(!allowedOutletList().includes(d.outlet))d.outlet=defaultOutlet();
   const stock=curStock();const nvv=x=>x==null||x===''||x===0?'':x;const nv0s=x=>x==null||x===''?'':x;
-  const openPos=st.sb?getOpenPosOrders(S.data.pos||[],S.data.sales||[],d.date,d.outlet):[];
+  const pendPosIds=st.sb?staffPendingPosIds():new Set();
+  const openPos=st.sb?getOpenPosOrders((S.data.pos||[]).filter(o=>o&&!pendPosIds.has(o.id)),S.data.sales||[],d.date,d.outlet):[];
   const openPosTotal=openPos.reduce((a,o)=>a+calcPosOrder(o,S.data.products,S.data.drinks).total,0);
   const posIds=Array.isArray(d.posIds)?d.posIds:[];
+  const pendCount=st.sb?getOpenPosOrders(S.data.pos||[],S.data.sales||[],d.date,d.outlet).filter(o=>pendPosIds.has(o.id)).length:0;
   const posBannerHtml=posIds.length
     ?`<div class="draft-bar" style="background:var(--good-soft);border-color:var(--good)"><span><b>POS loaded (${posIds.length} orders · ${money(d.posTotal||openPosTotal)}):</b> Add today's costs, cash counted &amp; transfers below, then send to Owner.</span><span class="sp"></span>${openPos.length?'<button type="button" class="btn sm" data-act="sdLoadPos">Reload POS</button>':''}<button type="button" class="btn sm" data-act="sdClearPos">Clear</button></div>`
-    :(openPos.length?`<div class="draft-bar" style="background:var(--accent-soft);border-color:var(--accent)"><span><b>${openPos.length} open POS order(s) (${money(openPosTotal)})</b> found for ${esc(d.outlet)} on ${esc(d.date)}. Load them instead of retyping!</span><span class="sp"></span><button type="button" class="btn sm pri" data-act="sdLoadPos">Load today's POS</button></div>`:'');
+    :(openPos.length?`<div class="draft-bar" style="background:var(--accent-soft);border-color:var(--accent)"><span><b>${openPos.length} open POS order(s) (${money(openPosTotal)})</b> found for ${esc(d.outlet)} on ${esc(d.date)}. Load them instead of retyping!</span><span class="sp"></span><button type="button" class="btn sm pri" data-act="sdLoadPos">Load today's POS</button></div>`:(pendCount?`<div class="draft-bar"><span><b>${pendCount} POS order(s)</b> for ${esc(d.outlet)} on ${esc(d.date)} are already sent and waiting for owner approval.</span></div>`:''));
   v.innerHTML=head+`<form id="sForm" autocomplete="off" onsubmit="return false"><h2>Daily sales report</h2><div class="hstats" id="hStats"></div>
   <div id="posPrefillBar">${posBannerHtml}</div>
   <div class="card"><div class="fgrid">${outletSel('sOutlet',d.outlet)}<label class="f">Sales date<input type="date" id="sDate" value="${d.date}"></label><label class="f">Staff name<input value="${esc(S.st.ok.name||'')}" disabled></label></div><div id="dupWarn" class="note bad" hidden></div></div>
@@ -2847,7 +3047,7 @@ function vsSales(v,head){
   <div class="sec"><label class="f">Remarks<textarea id="sNote" rows="2">${esc(d.note||'')}</textarea></label></div><div id="failBox"></div></form>
   <div class="sticky-sum"><div class="in"><div class="m">Total sell<b id="sumS">৳0</b></div><div class="m">Costs<b id="sumE">৳0</b></div><div class="m">Expected cash<b id="sumC">৳0</b></div><span class="sp"></span><button class="btn pri" data-act="sdSendSale">${posIds.length?'Send day-end report':'Send report'}</button></div></div>`;
   const dupC=()=>{const n=st.items.filter(i=>i.type==='sale'&&(i.payload||{}).date===d.date&&(i.payload||{}).outlet===d.outlet&&i.status!=='rejected').length;const w=$('#dupWarn');w.hidden=!n;w.textContent=n?`You already sent a report for ${dlong(d.date)} at ${d.outlet}. Sending again adds a second one.`:''};
-  const updPosBar=()=>{const box=$('#posPrefillBar');if(!box||!st.sb)return;const op=getOpenPosOrders(S.data.pos||[],S.data.sales||[],d.date,d.outlet);const ot=op.reduce((a,o)=>a+calcPosOrder(o,S.data.products,S.data.drinks).total,0);const pi=Array.isArray(d.posIds)?d.posIds:[];box.innerHTML=pi.length?`<div class="draft-bar" style="background:var(--good-soft);border-color:var(--good)"><span><b>POS loaded (${pi.length} orders · ${money(d.posTotal||ot)}):</b> Add today's costs, cash counted &amp; transfers below, then send to Owner.</span><span class="sp"></span>${op.length?'<button type="button" class="btn sm" data-act="sdLoadPos">Reload POS</button>':''}<button type="button" class="btn sm" data-act="sdClearPos">Clear</button></div>`:(op.length?`<div class="draft-bar" style="background:var(--accent-soft);border-color:var(--accent)"><span><b>${op.length} open POS order(s) (${money(ot)})</b> found for ${esc(d.outlet)} on ${esc(d.date)}. Load them instead of retyping!</span><span class="sp"></span><button type="button" class="btn sm pri" data-act="sdLoadPos">Load today's POS</button></div>`:'')};
+  const updPosBar=()=>{const box=$('#posPrefillBar');if(!box||!st.sb)return;const pp=staffPendingPosIds();const op=getOpenPosOrders((S.data.pos||[]).filter(o=>o&&!pp.has(o.id)),S.data.sales||[],d.date,d.outlet);const ot=op.reduce((a,o)=>a+calcPosOrder(o,S.data.products,S.data.drinks).total,0);const pi=Array.isArray(d.posIds)?d.posIds:[];const pc=getOpenPosOrders(S.data.pos||[],S.data.sales||[],d.date,d.outlet).filter(o=>pp.has(o.id)).length;box.innerHTML=pi.length?`<div class="draft-bar" style="background:var(--good-soft);border-color:var(--good)"><span><b>POS loaded (${pi.length} orders · ${money(d.posTotal||ot)}):</b> Add today's costs, cash counted &amp; transfers below, then send to Owner.</span><span class="sp"></span>${op.length?'<button type="button" class="btn sm" data-act="sdLoadPos">Reload POS</button>':''}<button type="button" class="btn sm" data-act="sdClearPos">Clear</button></div>`:(op.length?`<div class="draft-bar" style="background:var(--accent-soft);border-color:var(--accent)"><span><b>${op.length} open POS order(s) (${money(ot)})</b> found for ${esc(d.outlet)} on ${esc(d.date)}. Load them instead of retyping!</span><span class="sp"></span><button type="button" class="btn sm pri" data-act="sdLoadPos">Load today's POS</button></div>`:(pc?`<div class="draft-bar"><span><b>${pc} POS order(s)</b> for ${esc(d.outlet)} on ${esc(d.date)} are already sent and waiting for owner approval.</span></div>`:''))};
   const sum=()=>{const s=sdSale(),c=calcSale(s);
     $('#hStats').innerHTML=`<span>Total sell <b>${money(c.sales)}</b></span><span>CP sell <b>${money(c.cpSales)}</b></span><span>Drinks <b>${money(c.drSales)}</b></span><span>Total cost <b>${money(c.cashExp)}</b></span>`;
     $('#hCp').textContent='CP sell '+money(c.cpSales);$('#hDr').textContent='Drinks '+money(c.drSales);$('#hCost').textContent='Total cost '+money(c.cashExp);
@@ -2858,7 +3058,12 @@ function vsSales(v,head){
     if(t.dataset.k){(d.lines[t.dataset.id]=d.lines[t.dataset.id]||{})[t.dataset.k]=t.value}
     else if(t.dataset.dk){(d.drinks[t.dataset.dk]=d.drinks[t.dataset.dk]||{}).q=t.value}
     else if(t.dataset.ek)d.exp[t.dataset.ek]=t.value;else if(t.dataset.ck)d.cash[t.dataset.ck]=t.value;
-    else if(t.id==='sOutlet'){d.outlet=t.value;d.posIds=[];d.posTotal=0;lsSet('cpfs-outlet',t.value);dupC();updPosBar()}else if(t.id==='sDate'){d.date=t.value;d.posIds=[];d.posTotal=0;dupC();updPosBar()}else if(t.id==='sNote')d.note=t.value;
+    else if(t.id==='sOutlet'||t.id==='sDate'){
+      const hadPos=Array.isArray(d.posIds)&&d.posIds.length>0;
+      if(t.id==='sOutlet'){d.outlet=t.value;lsSet('cpfs-outlet',t.value)}else{d.date=t.value}
+      if(hadPos){d.eid=uid('e');d.lines={};d.drinks={};d.exp={};d.cash={};d.note='';d.posIds=[];d.posTotal=0;sdSave('sale',d);toast('Date/outlet changed — cleared loaded POS items');render();return}
+      dupC();updPosBar();
+    }else if(t.id==='sNote')d.note=t.value;
     sdSave('sale',d);sum()};
   v.onclick=async e=>{const b=e.target.closest('[data-act]');if(!b)return;
     if(b.dataset.act==='sdLoadPos'){loadPosIntoStaffSales(d.date,d.outlet);return}
@@ -3033,7 +3238,20 @@ async function deleteCount(key){
   const ss=countSessions().find(x=>x.key===key);
   try{for(const c of(ss?ss.items:[]))await Store.remove('counts',c.id);toast('Stock count deleted');if(S.mode==='local')render()}catch(err){toast('Could not delete')}
 }
-function armDelete(b,fn){if(b.dataset.arm!=='1'){b.dataset.arm='1';b.dataset.origLabel=b.textContent;b.textContent='Confirm?';setTimeout(()=>{if(b.isConnected&&b.dataset.arm==='1'){b.dataset.arm='';b.textContent=b.dataset.origLabel||'Delete'}},3000);return}fn()}
+function armDelete(b,fn){
+  if(b.dataset.arm!=='1'){
+    b.dataset.arm='1';
+    b.dataset.origLabel=b.textContent;
+    b.textContent='Confirm?';
+    setTimeout(()=>{if(b.isConnected&&b.dataset.arm==='1'){b.dataset.arm='';b.textContent=b.dataset.origLabel||'Delete'}},5000);
+    return;
+  }
+  b.dataset.arm='';
+  Promise.resolve().then(fn).catch(err=>{
+    if(b.isConnected){b.disabled=false;b.textContent=b.dataset.origLabel||'Delete'}
+    toast((err&&err.message)||'Action failed');
+  });
+}
 function countsTable(){
   const ss=countSessions().filter(x=>S.outlet==='all'||x.outlet==='all'||x.outlet===S.outlet);
   return ss.length?`<table><thead><tr><th>Date</th><th>Outlet</th><th>Items counted</th><th>Net correction</th><th></th></tr></thead><tbody>${ss.map(x=>`<tr><td>${dlong(x.date)}</td><td>${x.outlet==='all'?'All outlets':esc(x.outlet)}</td><td>${x.items.length}</td><td>${Math.round(x.items.reduce((a,c)=>a+c.delta,0))} pc</td><td><button class="btn sm" data-act="editC" data-id="${x.key}">Edit</button> <button class="btn sm danger" data-act="delC" data-id="${x.key}">Delete</button></td></tr>`).join('')}</tbody></table>`:'<div class="empty">No stock counts yet. Press Count stock after you count the shelf.</div>';
@@ -3458,7 +3676,15 @@ function vRecords(v){
   }else{
     body=countsTable();
   }
-  v.innerHTML=seedBanner()+`<div class="chips" style="margin-bottom:10px">${tabs.map(([k,l])=>`<button class="chip" data-rt="${k}" aria-pressed="${S.recTab===k}">${l}</button>`).join('')}</div>${filterHtml}
+  let openPosBanner='';
+  if(S.recTab==='sales'){
+    const openPosRec=getOpenPosOrders(S.data.pos||[],S.data.sales||[],null,S.outlet);
+    if(openPosRec.length){
+      const openTot=openPosRec.reduce((a,o)=>a+calcPosOrder(o,S.data.products,S.data.drinks).total,0);
+      openPosBanner=`<div class="draft-bar" style="background:var(--accent-soft);border-color:var(--accent)"><span><b>${openPosRec.length} open POS order(s) (${money(openTot)})</b> are live in Home &amp; Stock, but not yet closed into official Sales Reports.</span><span class="sp"></span><button type="button" class="btn sm pri" data-act="goPosFromRec">Open POS &amp; Close</button></div>`;
+    }
+  }
+  v.innerHTML=seedBanner()+openPosBanner+`<div class="chips" style="margin-bottom:10px">${tabs.map(([k,l])=>`<button class="chip" data-rt="${k}" aria-pressed="${S.recTab===k}">${l}</button>`).join('')}</div>${filterHtml}
   <div class="card scroll">${body}</div>
   <div class="sec"><h2>Export to Excel</h2><div class="card"><div class="row"><label class="f" style="min-width:230px">Table<select id="dsSel">${[['daily','Daily summary (one row per report)'],['lines','Sales by product (one row per product per day)'],['purch','Purchases by product'],['stock','Current stock'],['history','Edit history']].map(([k,l])=>`<option value="${k}" ${S.dataset===k?'selected':''}>${l}</option>`).join('')}</select></label>
    <button class="btn pri" data-act="copyX" style="align-self:flex-end">Copy for Excel</button><button class="btn" data-act="csvX" style="align-self:flex-end">Download CSV</button></div>
@@ -3466,6 +3692,7 @@ function vRecords(v){
   v.onclick=async e=>{
     const rt=e.target.closest('[data-rt]');if(rt){S.recTab=rt.dataset.rt;render();return}
     const b=e.target.closest('[data-act]');if(!b)return;const a=b.dataset.act,id=b.dataset.id;
+    if(a==='goPosFromRec'){if(S.pos)S.pos.sub='orders';go('pos');return}
     if(a==='clearRecF'){S.recSearch='';S.recOutlet='all';S.recMonth='';render();return}
     if(a==='pruneAudit'){armDelete(b,async()=>{const keep=[...S.data.audit].sort((x,y)=>y.at-x.at).slice(0,50);const drop=S.data.audit.filter(x=>!keep.some(k=>k.id===x.id));
       if(S.mode==='cloud'){for(const x of drop)await Store._remove('audit',x.id)}else{S.data.audit=keep;Store.persist()}toast('Trimmed edit history to latest 50');render()});return}
@@ -3583,7 +3810,12 @@ function vSetup(v){
         else{toast('Account created! Confirm your email, then sign in.');b.disabled=false}
       }catch(err){b.disabled=false;toast(err.message||'Auth failed')}
     }
-    if(b.dataset.act==='sbSignOut'){stopSupabaseRealtime();if(S.sb){try{await S.sb.auth.signOut()}catch(x){}}S.sbProfile=null;startLocal();toast('Signed out (local mode)')}
+    if(b.dataset.act==='sbSignOut'){
+      stopSupabaseRealtime();
+      if(S.sb){try{await S.sb.auth.signOut()}catch(x){}}
+      if(getCloudCfg()&&/^https?:$/.test(location.protocol)){startAuthGate('Signed out.');toast('Signed out')}
+      else{S.sbProfile=null;startLocal();toast('Signed out (local mode)')}
+    }
     if(b.dataset.act==='sbPush'){b.disabled=true;b.textContent='Syncing…';try{await sbPushLocalData()}catch(err){b.disabled=false;b.textContent='Push local data to Cloud';toast('Sync failed: '+(err.message||'error'))}}
     if(b.dataset.act==='backup'){const j=JSON.stringify(S.data,null,1);try{await saveFile('cp-five-star-backup-'+today()+'.json',j,'application/json');toast('Backup saved')}catch(err){toast('Download is not available here')}}};
 }

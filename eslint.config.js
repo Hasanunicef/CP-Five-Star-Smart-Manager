@@ -74,7 +74,11 @@ export default [
         importCodes: 'readonly',
         newKey: 'readonly',
         draftToSale: 'readonly',
-        loadPosIntoStaffSales: 'readonly'
+        loadPosIntoStaffSales: 'readonly',
+        PROFILE_COLS: 'readonly',
+        isDupSale: 'readonly',
+        activeOutletsList: 'readonly',
+        sbRefreshStaffProfile: 'readonly'
       }
     }
   },
