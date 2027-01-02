@@ -527,7 +527,248 @@ $$;
 revoke all on function public.admin_delete_user(uuid) from public, anon;
 grant execute on function public.admin_delete_user(uuid) to authenticated;
 
--- 9. Enable Realtime replication for live multi-device sync
+-- 9. Sanitized server-side stock RPC for staff (exact match to Admin Stock, zero buy/sell/profit leak)
+create or replace function public.get_staff_stock(p_outlet text default null)
+returns table (
+  id text,
+  kind text,
+  stock numeric,
+  status text
+)
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  v_uid uuid;
+  v_all boolean;
+  v_out text;
+begin
+  v_uid := (select auth.uid());
+  if v_uid is null or not (select private.is_active_staff()) then
+    raise exception 'Unauthorized';
+  end if;
+
+  if not (
+    (select private.is_active_owner())
+    or (select private.has_perm('stock'))
+    or (select private.has_perm('pos'))
+    or (select private.has_perm('dash'))
+  ) then
+    raise exception 'Forbidden';
+  end if;
+
+  v_out := coalesce(nullif(btrim(p_outlet), ''), 'all');
+  v_all := (v_out = 'all');
+
+  if v_all then
+    if not (select private.is_active_owner()) and not (select private.can_access_outlet('any')) then
+      raise exception 'Outlet access denied';
+    end if;
+  else
+    if not (select private.can_access_outlet(v_out)) then
+      raise exception 'Outlet access denied';
+    end if;
+  end if;
+
+  return query
+  with
+  prod_base as (
+    select
+      d.id,
+      case when coalesce((d.data->>'ppk')::numeric, 1) > 0 then (d.data->>'ppk')::numeric else 1 end as ppk,
+      coalesce((d.data->>'minPk')::numeric, 0) as min_pk,
+      case when v_all then coalesce((d.data->>'openPcs')::numeric, 0) else 0 end as open_pcs
+    from public.shop_docs d
+    where d.col = 'products'
+  ),
+  drk_base as (
+    select
+      d.id,
+      coalesce((d.data->>'minQty')::numeric, 0) as min_qty
+    from public.shop_docs d
+    where d.col = 'drinks'
+  ),
+  sales_keys as (
+    select distinct
+      coalesce(s.data->>'date', '') as dt,
+      coalesce(nullif(s.data->>'outlet', ''), s.outlet, 'Beach Cafe 1') as ot
+    from public.shop_docs s
+    where s.col = 'sales'
+  ),
+  settled_pos_ids as (
+    select distinct elem as pid
+    from public.shop_docs s,
+         lateral jsonb_array_elements_text(coalesce(s.data->'posIds', '[]'::jsonb)) as elem
+    where s.col = 'sales'
+      and jsonb_typeof(coalesce(s.data->'posIds', '[]'::jsonb)) = 'array'
+  ),
+  pur_cp as (
+    select
+      kv.key as id,
+      sum(
+        coalesce((kv.value->>'q')::numeric, 0) *
+        case
+          when coalesce((kv.value->>'ppk')::numeric, pb.ppk, 1) > 0
+            then coalesce((kv.value->>'ppk')::numeric, pb.ppk, 1)
+          else 1
+        end
+      ) as qty
+    from public.shop_docs u,
+         lateral jsonb_each(coalesce(u.data->'lines', '{}'::jsonb)) as kv(key, value)
+    left join prod_base pb on pb.id = kv.key
+    where u.col = 'purchases'
+      and (v_all or coalesce(nullif(u.data->>'outlet', ''), u.outlet, 'Beach Cafe 1') = v_out)
+    group by kv.key
+  ),
+  pur_dr as (
+    select
+      kv.key as id,
+      sum(coalesce((kv.value->>'q')::numeric, 0)) as qty
+    from public.shop_docs u,
+         lateral jsonb_each(coalesce(u.data->'dr', '{}'::jsonb)) as kv(key, value)
+    where u.col = 'purchases'
+      and (v_all or coalesce(nullif(u.data->>'outlet', ''), u.outlet, 'Beach Cafe 1') = v_out)
+    group by kv.key
+  ),
+  sale_cp as (
+    select
+      kv.key as id,
+      sum(
+        coalesce((kv.value->>'pk')::numeric, 0) *
+        case when coalesce((kv.value->>'ppk')::numeric, 1) > 0 then (kv.value->>'ppk')::numeric else 1 end
+        + coalesce((kv.value->>'pc')::numeric, 0)
+      ) as qty
+    from public.shop_docs s,
+         lateral jsonb_each(coalesce(s.data->'lines', '{}'::jsonb)) as kv(key, value)
+    where s.col = 'sales'
+      and (v_all or coalesce(nullif(s.data->>'outlet', ''), s.outlet, 'Beach Cafe 1') = v_out)
+    group by kv.key
+  ),
+  sale_dr as (
+    select
+      kv.key as id,
+      sum(coalesce((kv.value->>'q')::numeric, 0)) as qty
+    from public.shop_docs s,
+         lateral jsonb_each(coalesce(s.data->'drinks', '{}'::jsonb)) as kv(key, value)
+    where s.col = 'sales'
+      and (v_all or coalesce(nullif(s.data->>'outlet', ''), s.outlet, 'Beach Cafe 1') = v_out)
+    group by kv.key
+  ),
+  open_pos_cp as (
+    select
+      kv.key as id,
+      sum(
+        coalesce((kv.value->>'pk')::numeric, 0) *
+        case
+          when coalesce((kv.value->>'ppk')::numeric, pb.ppk, 1) > 0
+            then coalesce((kv.value->>'ppk')::numeric, pb.ppk, 1)
+          else 1
+        end
+        + coalesce((kv.value->>'pc')::numeric, 0)
+      ) as qty
+    from public.shop_docs o,
+         lateral jsonb_each(coalesce(o.data->'lines', '{}'::jsonb)) as kv(key, value)
+    left join prod_base pb on pb.id = kv.key
+    where o.col = 'pos'
+      and coalesce(o.data->>'status', 'paid') <> 'void'
+      and nullif(o.data->>'settledSaleId', '') is null
+      and not exists (select 1 from settled_pos_ids sp where sp.pid = o.id)
+      and not exists (
+        select 1 from sales_keys sk
+        where sk.dt = coalesce(o.data->>'date', '')
+          and sk.ot = coalesce(nullif(o.data->>'outlet', ''), o.outlet, 'Beach Cafe 1')
+      )
+      and (v_all or coalesce(nullif(o.data->>'outlet', ''), o.outlet, 'Beach Cafe 1') = v_out)
+    group by kv.key
+  ),
+  open_pos_dr as (
+    select
+      kv.key as id,
+      sum(coalesce((kv.value->>'q')::numeric, 0)) as qty
+    from public.shop_docs o,
+         lateral jsonb_each(coalesce(o.data->'drinks', '{}'::jsonb)) as kv(key, value)
+    where o.col = 'pos'
+      and coalesce(o.data->>'status', 'paid') <> 'void'
+      and nullif(o.data->>'settledSaleId', '') is null
+      and not exists (select 1 from settled_pos_ids sp where sp.pid = o.id)
+      and not exists (
+        select 1 from sales_keys sk
+        where sk.dt = coalesce(o.data->>'date', '')
+          and sk.ot = coalesce(nullif(o.data->>'outlet', ''), o.outlet, 'Beach Cafe 1')
+      )
+      and (v_all or coalesce(nullif(o.data->>'outlet', ''), o.outlet, 'Beach Cafe 1') = v_out)
+    group by kv.key
+  ),
+  cnt_adj as (
+    select
+      c.data->>'pid' as id,
+      sum(coalesce((c.data->>'delta')::numeric, 0)) as adj
+    from public.shop_docs c
+    where c.col = 'counts'
+      and (v_all or coalesce(nullif(c.data->>'outlet', ''), c.outlet, 'all') in ('all', v_out))
+    group by c.data->>'pid'
+  ),
+  cp_final as (
+    select
+      pb.id,
+      'product'::text as kind,
+      round(
+        pb.open_pcs
+        + coalesce(pc.qty, 0)
+        - coalesce(sc.qty, 0)
+        - coalesce(oc.qty, 0)
+        + coalesce(ca.adj, 0),
+        4
+      ) as stock,
+      case
+        when (pb.open_pcs + coalesce(pc.qty, 0) - coalesce(sc.qty, 0) - coalesce(oc.qty, 0) + coalesce(ca.adj, 0)) <= 0 then 'out'
+        when (pb.open_pcs + coalesce(pc.qty, 0) - coalesce(sc.qty, 0) - coalesce(oc.qty, 0) + coalesce(ca.adj, 0)) <= (pb.min_pk * pb.ppk) then 'low'
+        else 'ok'
+      end as status
+    from prod_base pb
+    left join pur_cp pc on pc.id = pb.id
+    left join sale_cp sc on sc.id = pb.id
+    left join open_pos_cp oc on oc.id = pb.id
+    left join cnt_adj ca on ca.id = pb.id
+  ),
+  dr_final as (
+    select
+      db.id,
+      'drink'::text as kind,
+      round(
+        coalesce(pd.qty, 0)
+        - coalesce(sd.qty, 0)
+        - coalesce(od.qty, 0)
+        + coalesce(ca.adj, 0),
+        4
+      ) as stock,
+      case
+        when (coalesce(pd.qty, 0) - coalesce(sd.qty, 0) - coalesce(od.qty, 0) + coalesce(ca.adj, 0)) <= 0 then 'out'
+        when db.min_qty > 0 and (coalesce(pd.qty, 0) - coalesce(sd.qty, 0) - coalesce(od.qty, 0) + coalesce(ca.adj, 0)) <= db.min_qty then 'low'
+        else 'ok'
+      end as status
+    from drk_base db
+    left join pur_dr pd on pd.id = db.id
+    left join sale_dr sd on sd.id = db.id
+    left join open_pos_dr od on od.id = db.id
+    left join cnt_adj ca on ca.id = db.id
+  )
+  select f.id, f.kind, f.stock, f.status
+  from (
+    select * from cp_final
+    union all
+    select * from dr_final
+  ) f
+  order by case when f.kind = 'product' then 0 else 1 end, f.id asc;
+end;
+$$;
+
+revoke all on function public.get_staff_stock(text) from public, anon;
+grant execute on function public.get_staff_stock(text) to authenticated;
+
+-- 10. Enable Realtime replication for live multi-device sync
 do $$
 begin
   begin alter publication supabase_realtime add table public.shop_docs; exception when duplicate_object then null; end;

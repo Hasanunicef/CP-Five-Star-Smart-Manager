@@ -1327,8 +1327,9 @@ function vPos(v) {
   const d = getPosDraft();
   const outlets = allowedOutletList();
   if (!outlets.includes(d.outlet)) d.outlet = outlets[0] || OUTLETS[0];
-  const ps = S.data.products.filter(p => p.active !== false);
-  const ds = S.data.drinks.filter(x => x.active !== false);
+  const sortById=a=>[...(a||[])].sort((x,y)=>String(x.id||'').localeCompare(String(y.id||'')));
+  const ps = sortById(S.data.products.filter(p => p.active !== false));
+  const ds = sortById(S.data.drinks.filter(x => x.active !== false));
   const st = liveStockForPos(d.outlet);
   const allPos = (S.data.pos || []).filter(o => o && o.date === d.date && (o.outlet || OUTLETS[0]) === d.outlet);
   const openToday = getOpenPosOrders(S.data.pos || [], S.data.sales || [], d.date, d.outlet);
@@ -2418,7 +2419,7 @@ async function applyStaffProfile(prof,notify){
   S.st.ok=prof.active?{status:'active',name:prof.full_name||S.me.name,outlet:prof.outlet||'any',outlets:prof.outlets}:null;
   S.st.req=prof.active?null:{name:prof.full_name||S.me.name,device:'Cloud account'};
   if(prof.active&&(!wasActive||!S.st.main||prevKey!==nextKey)){
-    await Promise.all([sbLoadStaffCatalog(),sbLoadStaffPos(),sbLoadStaffItems()]);
+    await Promise.all([sbLoadStaffCatalog(),sbLoadStaffPos(),sbLoadStaffItems(),sbLoadStaffStock()]);
   }
   if(S.pos&&!allowedOutletList().includes(S.pos.outlet))S.pos.outlet=defaultOutlet();
   setPill();drawTabs();
@@ -2434,7 +2435,7 @@ async function sbRefreshStaffProfile(showToast){
     if(!prof){await handleDeletedOwnAccount();return}
     if(S.role==='admin'&&prof.role==='owner'&&prof.active){S.sbProfile=prof;return}
     await applyStaffProfile(prof,false);
-    if(prof.active)await Promise.all([sbLoadStaffCatalog(),sbLoadStaffPos(),sbLoadStaffItems()]);
+    if(prof.active)await Promise.all([sbLoadStaffCatalog(),sbLoadStaffPos(),sbLoadStaffItems(),sbLoadStaffStock()]);
     if(showToast){render();toast('Synced latest access & data')}
   }catch(err){if(showToast)toast('Could not refresh: '+(err.message||'offline'))}
 }
@@ -2446,17 +2447,19 @@ function sbSubscribeStaff(uid){
       if(payload.new)await applyStaffProfile(payload.new,true);
     })
     .on('postgres_changes',{event:'*',schema:'public',table:'staff_catalog'},async()=>{
-      if(S.sbProfile&&S.sbProfile.active){await sbLoadStaffCatalog();staffSoftRender()}
+      if(S.sbProfile&&S.sbProfile.active){await Promise.all([sbLoadStaffCatalog(),sbLoadStaffStock()]);staffSoftRender()}
     })
-    .on('postgres_changes',{event:'*',schema:'public',table:'shop_docs'},payload=>{
+    .on('postgres_changes',{event:'*',schema:'public',table:'shop_docs'},async payload=>{
       const ev=payload.eventType,n=payload.new,o=payload.old;
       const col=(n&&n.col)||(o&&o.col);
       if(!['pos','counts','settings'].includes(col))return;
-      if(ev==='DELETE'&&o&&S.data[col]){S.data[col]=S.data[col].filter(x=>x.id!==o.id);staffSoftRender();return}
-      if(n&&S.data[col]){const obj={...(n.data||{}),id:n.id};const a=S.data[col],i=a.findIndex(x=>x.id===n.id);i<0?a.push(obj):a[i]=obj;staffSoftRender()}
+      if(ev==='DELETE'&&o&&S.data[col]){S.data[col]=S.data[col].filter(x=>x.id!==o.id)}
+      else if(n&&S.data[col]){const obj={...(n.data||{}),id:n.id};const a=S.data[col],i=a.findIndex(x=>x.id===n.id);i<0?a.push(obj):a[i]=obj}
+      if(col==='pos'||col==='counts')await sbLoadStaffStock();
+      staffSoftRender();
     })
     .on('postgres_changes',{event:'*',schema:'public',table:'staff_submissions',filter:`submitted_by=eq.${uid}`},async()=>{
-      if(S.st&&S.st.sb){await sbLoadStaffItems();if(S.tab==='s_hist'||S.tab==='s_home')render()}
+      if(S.st&&S.st.sb){await Promise.all([sbLoadStaffItems(),sbLoadStaffStock()]);if(S.tab==='s_hist'||S.tab==='s_home'||S.tab==='s_stock')render()}
     })
     .subscribe();
 }
@@ -2482,10 +2485,29 @@ async function attachSupabaseSession(session){
     if(TABS.length&&!TABS.some(x=>x[0]===S.tab))S.tab=TABS[0][0];
     S.st={uid:u.id,sb:true,ok:prof.active?{status:'active',name:prof.full_name||S.me.name,outlet:prof.outlet||'any',outlets:prof.outlets}:null,req:prof.active?null:{name:prof.full_name||S.me.name,device:'Cloud account'},main:null,stock:null,stats:null,items:[],sale:null,pur:null};
     COLS.forEach(c=>S.loaded[c]=true);
-    if(prof.active){await Promise.all([sbLoadStaffCatalog(),sbLoadStaffPos(),sbLoadStaffItems()]);await flushSyncQueue(true)}
+    if(prof.active){await Promise.all([sbLoadStaffCatalog(),sbLoadStaffPos(),sbLoadStaffItems()]);await sbLoadStaffStock();await flushSyncQueue(true)}
     sbSubscribeStaff(u.id);
     setPill();render();
   }
+}
+function sortCatalogData(){
+  const byId=(a,b)=>String(a.id||'').localeCompare(String(b.id||''));
+  if(Array.isArray(S.data.products))S.data.products.sort(byId);
+  if(Array.isArray(S.data.drinks))S.data.drinks.sort(byId);
+  if(Array.isArray(S.data.supplies))S.data.supplies.sort(byId);
+}
+async function sbLoadStaffStock(outlet){
+  if(!S.sb||!S.st||!S.st.sb||!navigator.onLine)return null;
+  const target=outlet||((S.st.stockOutlet&&allowedOutletList().includes(S.st.stockOutlet))?S.st.stockOutlet:defaultOutlet());
+  try{
+    const {data:rows,error}=await S.sb.rpc('get_staff_stock',{p_outlet:target});
+    if(error)throw error;
+    const map={};
+    for(const r of rows||[]){if(r&&r.id)map[r.id]=Number(r.stock)||0}
+    S.st.serverStock=S.st.serverStock||{};
+    S.st.serverStock[target]={map,at:Date.now()};
+    return map;
+  }catch(err){console.warn('get_staff_stock',err);return null}
 }
 async function sbLoadOwnerData(){
   try{
@@ -2497,6 +2519,7 @@ async function sbLoadOwnerData(){
     ]);
     if(rErr)throw rErr;
     S.data=shopRowsToData([...(rows||[]),...(auditRows||[])],COLS);
+    sortCatalogData();
     S.sbProfiles=profs||[];
     S.sbInbox=subs||[];
     Store.persist();
@@ -2505,6 +2528,7 @@ async function sbLoadOwnerData(){
       let cached=null;try{cached=JSON.parse(lsGet('cpfs-v1','null'))}catch(e){}
       if(cached)Object.assign(S.data,cached);
       if(!Array.isArray(S.data.pos))S.data.pos=[];
+      sortCatalogData();
     }else throw err;
   }
   COLS.forEach(c=>S.loaded[c]=true);
@@ -2520,10 +2544,13 @@ async function sbLoadStaffCatalog(){
   const {data:rows}=await S.sb.from('staff_catalog').select('col,id,item');
   const main={products:[],drinks:[],supplies:[]};
   for(const r of rows||[])if(main[r.col])main[r.col].push(r.item);
+  const byId=(a,b)=>String(a.id||'').localeCompare(String(b.id||''));
+  main.products.sort(byId);main.drinks.sort(byId);main.supplies.sort(byId);
   S.st.main=main;
   S.data.products=main.products.map(p=>({...p,bpk:0,active:p.active!==false}));
   S.data.drinks=main.drinks.map(x=>({...x,cost:0,active:x.active!==false}));
   S.data.supplies=main.supplies;
+  sortCatalogData();
 }
 async function sbLoadStaffItems(){
   const {data:subs}=await S.sb.from('staff_submissions').select(SUB_COLS).eq('submitted_by',S.st.uid).order('created_at',{ascending:false}).limit(60);
@@ -2639,7 +2666,12 @@ function drawTabs(){
   tb.innerHTML=TABS.map(([k,l])=>`<button data-tab="${k}" ${S.tab===k?'aria-current="page"':''}>${l}${k==='staff'&&pn?` <span class="bdg">${pn}</span>`:''}</button>`).join('');
 }
 $('#tabs').addEventListener('click',e=>{const b=e.target.closest('button');if(b)go(b.dataset.tab)});
-function go(t){S.tab=t;if(location.hash!=='#'+t)history.replaceState(null,'','#'+t);render();window.scrollTo(0,0)}
+function go(t){
+  S.tab=t;
+  if(location.hash!=='#'+t)history.replaceState(null,'','#'+t);
+  render();window.scrollTo(0,0);
+  if(S.mode==='supabase'&&S.role==='staff'&&(t==='s_stock'||t==='s_home'||t==='pos'))sbLoadStaffStock().then(m=>{if(m&&S.tab===t)staffSoftRender()});
+}
 function render(){
   drawTabs();const v=$('#view');
   if(S.mode==='auth'){renderAuthGate(v);return}
@@ -3190,13 +3222,17 @@ function vsPurchase(v,head){
   tot();
 }
 function sbStaffStockMap(outlet){
+  // Prefer exact server-computed stock from public.get_staff_stock(p_outlet)
+  const target=outlet||defaultOutlet();
+  const srv=S.st&&S.st.serverStock&&S.st.serverStock[target];
+  if(srv&&srv.map&&Object.keys(srv.map).length)return srv.map;
+  // Offline fallback: latest physical count minus ALL non-void POS orders & non-POS manual sales
   const out={};
-  const counts=(S.data.counts||[]).filter(c=>c&&(c.outlet==='all'||!outlet||c.outlet===outlet)).sort((a,b)=>String(a.date||'').localeCompare(String(b.date||'')));
+  const counts=(S.data.counts||[]).filter(c=>c&&(c.outlet==='all'||!target||c.outlet===target)).sort((a,b)=>String(a.date||'').localeCompare(String(b.date||'')));
   const countDates={};
   for(const c of counts){out[c.pid]=num(c.actual);countDates[c.pid]=c.date||''}
   const countedPosIds=new Set();
-  // Subtract ALL non-void POS orders after each item's latest count date (both Open AND Posted!)
-  const allPos=(S.data.pos||[]).filter(o=>o&&o.status!=='void'&&(!outlet||(o.outlet||OUTLETS[0])===outlet));
+  const allPos=(S.data.pos||[]).filter(o=>o&&o.status!=='void'&&(!target||(o.outlet||OUTLETS[0])===target));
   for(const o of allPos){
     countedPosIds.add(o.id);
     for(const[id,l]of Object.entries(o.lines||{})){
@@ -3208,12 +3244,11 @@ function sbStaffStockMap(outlet){
       out[id]-=num(d.q);
     }
   }
-  // Also subtract non-POS manual sale submissions sent by this staff member after the count date
   const subs=(S.st&&S.st.items)||[];
   for(const it of subs){
     if(it.type!=='sale'||it.status==='rejected')continue;
     const P=it.payload||{};
-    if(outlet&&(P.outlet||OUTLETS[0])!==outlet)continue;
+    if(target&&(P.outlet||OUTLETS[0])!==target)continue;
     const linkedPos=Array.isArray(P.posIds)?P.posIds:[];
     if(linkedPos.length&&linkedPos.some(pid=>countedPosIds.has(pid)))continue;
     const dt=P.date||'';
@@ -3229,15 +3264,19 @@ function sbStaffStockMap(outlet){
   return out;
 }
 function vsStock(v,head){
+  const byId=(a,b)=>String(a.id||'').localeCompare(String(b.id||''));
   const outlets=allowedOutletList();
   const selOut=(S.st.stockOutlet&&outlets.includes(S.st.stockOutlet))?S.st.stockOutlet:defaultOutlet();
   const s=S.st.sb&&!(S.st.stock&&S.st.stock.s)?sbStaffStockMap(selOut):curStock();
+  const srv=S.st.serverStock&&S.st.serverStock[selOut];
   const hasAny=Object.keys(s).length>0;
-  v.innerHTML=head+`<div class="row" style="margin-bottom:8px"><h2>Stock remaining${S.st.sb&&outlets.length===1?` · ${esc(selOut)}`:''}</h2><span class="sp"></span>${S.st.sb&&outlets.length>1?`<select id="sStockOut" style="width:auto;min-height:36px;padding:5px 10px">${outlets.map(o=>`<option ${selOut===o?'selected':''}>${esc(o)}</option>`).join('')}</select>`:''}</div><div class="card scroll"><table><thead><tr><th>Product</th><th>Remaining</th><th>Status</th></tr></thead><tbody>${S.data.products.map(p=>{const x=s[p.id];if(x==null)return `<tr><td>${esc(p.name)}</td><td>–</td><td></td></tr>`;const st=x<=0?'out':x<=(p.minPk||0)*p.ppk?'low':'ok';return `<tr><td>${esc(p.name)}</td><td><b>${packs(Math.max(x,0),p.ppk)}</b></td><td><span class="tag ${st}">${st==='out'?'Out':st==='low'?'Low':'OK'}</span></td></tr>`}).join('')}</tbody></table></div>
-  <h2 style="margin-top:14px">Drinks</h2><div class="card scroll"><table><thead><tr><th>Drink</th><th>Remaining</th><th>Status</th></tr></thead><tbody>${S.data.drinks.filter(x=>x.active!==false).map(p=>{const x=s[p.id];if(x==null)return `<tr><td>${esc(p.name)}</td><td>–</td><td></td></tr>`;return `<tr><td>${esc(p.name)}</td><td><b>${Math.max(Math.round(x*100)/100,0)}</b></td><td><span class="tag ${x<=0?'out':'ok'}">${x<=0?'Out':'OK'}</span></td></tr>`}).join('')}</tbody></table></div>
-  <div class="note">${S.st.sb?(hasAny?'Calculated from the latest physical stock count minus ALL POS orders (Open &amp; Posted) and your manual sales reports after that count date. New purchases added by owner update when the owner counts stock. Buy prices &amp; profit are hidden.':'No physical stock count has been recorded for this outlet yet. Ask the owner to record a stock count in Stock tab to see live remaining quantities here.'):(S.st.stock?'Updated '+fmtAt(S.st.stock.at)+'. ':'')+(S.st.file?'Ask the owner for a new file to refresh these numbers.':'')}</div>`;
+  const pList=[...S.data.products].filter(p=>p.active!==false).sort(byId);
+  const dList=[...S.data.drinks].filter(x=>x.active!==false).sort(byId);
+  v.innerHTML=head+`<div class="row" style="margin-bottom:8px"><h2>Stock remaining${S.st.sb&&outlets.length===1?` · ${esc(selOut)}`:''}</h2><span class="sp"></span>${S.st.sb&&outlets.length>1?`<select id="sStockOut" style="width:auto;min-height:36px;padding:5px 10px">${outlets.map(o=>`<option ${selOut===o?'selected':''}>${esc(o)}</option>`).join('')}</select>`:''}</div><div class="card scroll"><table><thead><tr><th>Product</th><th>Remaining</th><th>Status</th></tr></thead><tbody>${pList.map(p=>{const x=s[p.id];if(x==null)return `<tr><td>${esc(p.name)}</td><td>–</td><td></td></tr>`;const st=x<=0?'out':x<=(p.minPk||0)*p.ppk?'low':'ok';return `<tr><td>${esc(p.name)}</td><td><b>${packs(x,p.ppk)}</b></td><td><span class="tag ${st}">${st==='out'?(x<0?'Check count':'Out'):st==='low'?'Low':'OK'}</span></td></tr>`}).join('')}</tbody></table></div>
+  <h2 style="margin-top:14px">Drinks</h2><div class="card scroll"><table><thead><tr><th>Drink</th><th>Remaining</th><th>Status</th></tr></thead><tbody>${dList.map(p=>{const x=s[p.id];if(x==null)return `<tr><td>${esc(p.name)}</td><td>–</td><td></td></tr>`;const min=num(p.minQty||0);const st=x<=0?'out':(min>0&&x<=min?'low':'ok');return `<tr><td>${esc(p.name)}</td><td><b>${Math.round(x*100)/100}</b></td><td><span class="tag ${st}">${st==='out'?(x<0?'Check count':'Out'):st==='low'?'Low':'OK'}</span></td></tr>`}).join('')}</tbody></table></div>
+  <div class="note">${S.st.sb?(srv?'Synced live from server (exact match with Admin Stock, zero buy/profit data shared).'+(srv.at?' Updated '+fmtAt(srv.at)+'.':''):(hasAny?'Offline estimate from physical count minus POS orders. Reconnect to sync exact server stock.':'No stock data loaded yet. Tap Refresh or check internet.')):(S.st.stock?'Updated '+fmtAt(S.st.stock.at)+'. ':'')+(S.st.file?'Ask the owner for a new file to refresh these numbers.':'')}</div>`;
   const sel=$('#sStockOut');
-  if(sel)sel.onchange=()=>{S.st.stockOutlet=sel.value;render()};
+  if(sel)sel.onchange=async()=>{S.st.stockOutlet=sel.value;await sbLoadStaffStock(sel.value);render()};
 }
 function vsHome(v,head){
   const st=S.st,X=st.stats,stock=st.sb&&!(st.stock&&st.stock.s)?sbStaffStockMap(defaultOutlet()):curStock(),ts=today();
@@ -3643,9 +3682,10 @@ async function savePur(){
 /* ---------------- stock ---------------- */
 function vStock(v){
   if(S.count){countView(v);return}
+  const byId=(a,b)=>String(a.id||'').localeCompare(String(b.id||''));
   const d=S.stockDate||today(),out=S.outlet||'all';
-  const st=stockOf(d,null,out);const rows=Object.values(st).filter(o=>o.p.active!==false);
-  const ds=Object.values(stockOfDrinks(d,null,out)).filter(o=>o.d.active!==false);
+  const st=stockOf(d,null,out);const rows=Object.values(st).filter(o=>o.p.active!==false).sort((a,b)=>byId(a.p,b.p));
+  const ds=Object.values(stockOfDrinks(d,null,out)).filter(o=>o.d.active!==false).sort((a,b)=>byId(a.d,b.d));
   const cpV=rows.reduce((a,o)=>a+o.value,0),cpS=rows.reduce((a,o)=>a+o.sval,0),drV=ds.reduce((a,o)=>a+o.value,0),drS=ds.reduce((a,o)=>a+o.sval,0);
   const val=cpV+drV,sval=cpS+drS;const alerts=rows.filter(o=>o.status!=='ok').length+ds.filter(o=>o.status!=='ok').length;
   v.innerHTML=seedBanner()+`<div class="row" style="margin-bottom:10px"><h2>Stock remaining</h2><span class="sp"></span><label class="f" style="flex-direction:row;align-items:center;gap:6px">Outlet<select id="stOutlet" style="width:auto"><option value="all" ${out==='all'?'selected':''}>All outlets</option>${OUTLETS.map(o=>`<option ${out===o?'selected':''}>${o}</option>`).join('')}</select></label><label class="f" style="flex-direction:row;align-items:center;gap:8px">End of day<input type="date" id="stDate" value="${d}" style="width:155px"></label><button class="btn" data-act="startCount">Count stock</button></div>
@@ -3662,8 +3702,9 @@ function vStock(v){
     const b=e.target.closest('[data-act]');if(!b)return;if(b.dataset.act==='editC')editCount(b.dataset.id);if(b.dataset.act==='delC')armDelete(b,()=>deleteCount(b.dataset.id))};
 }
 function countView(v){
+  const byId=(a,b)=>String(a.id||'').localeCompare(String(b.id||''));
   const d=S.count;if(!d.outlet)d.outlet=S.outlet||'all';if(!d.idMap)d.idMap={};
-  const rows=Object.values(stockOf(d.date,d.ids,d.outlet)).filter(o=>o.p.active!==false);const drows=Object.values(stockOfDrinks(d.date,d.ids,d.outlet)).filter(o=>o.d.active!==false||(d.vals[o.d.id]));
+  const rows=Object.values(stockOf(d.date,d.ids,d.outlet)).filter(o=>o.p.active!==false).sort((a,b)=>byId(a.p,b.p));const drows=Object.values(stockOfDrinks(d.date,d.ids,d.outlet)).filter(o=>o.d.active!==false||(d.vals[o.d.id])).sort((a,b)=>byId(a.d,b.d));
   v.innerHTML=`<form id="countForm" onsubmit="return false"><div class="row" style="margin-bottom:10px"><h2>${d.edit?'Edit stock count':'Count stock'}</h2><span class="sp"></span><button type="button" class="btn sm" data-act="cancelCount">Cancel</button></div>
   <div class="card"><div class="fgrid"><label class="f">Outlet<select id="cOutlet"><option value="all" ${d.outlet==='all'?'selected':''}>All outlets</option>${OUTLETS.map(o=>`<option ${d.outlet===o?'selected':''}>${o}</option>`).join('')}</select></label><label class="f">Count date (end of day)<input type="date" id="cDate" value="${d.date}"></label></div><div class="note">Enter what is physically on the shelf or in the freezer at the end of that day. Leave an item empty to skip it.</div></div>
   <div class="card sec">${rows.map(o=>`<div class="prow"><div class="h"><b>${esc(o.p.name)}</b><span class="small muted">System: ${packs(o.stock,o.p.ppk)}</span></div>

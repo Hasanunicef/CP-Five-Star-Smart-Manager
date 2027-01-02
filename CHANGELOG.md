@@ -3,6 +3,14 @@
 All notable changes to **CP Five Star Smart Manager** are documented in this file.
 This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [2.4.0] - 2027-01-02
+
+### Fixed
+- **100% Exact Admin ↔ Staff Stock Parity**: added sanitized server-side Postgres RPC `public.get_staff_stock(p_outlet text)` (`supabase/schema.sql`) mirroring `buildEffectiveSales()` + `computeStock()` / `computeDrinksStock()` exactly (`openPcs + purchases - sales - open_pos + counts`). Eliminates the mismatch when manual sales reports, owner purchases, or `All outlets` stock counts exist — with zero buy price, selling price, or profit exposure.
+- **Consistent Product & Drink Sequence Everywhere**: sorted `products`, `drinks`, and `supplies` deterministically by `id` across `sbLoadOwnerData()`, `sbLoadStaffCatalog()`, Admin `Stock`, `countView`, Staff `Stock`, and `POS` (matching `Setup`).
+- **Staff Stock Negative Value Parity**: removed `Math.max(x, 0)` clamping in staff `vsStock()` so negative balances display identically to Admin (`Check count`).
+- Bumped service worker cache to `cpfs-v7`.
+
 ## [2.3.0] - 2027-01-02
 
 ### Fixed

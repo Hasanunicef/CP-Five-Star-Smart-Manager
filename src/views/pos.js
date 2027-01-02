@@ -217,8 +217,9 @@ export function vPos(v) {
   const d = getPosDraft();
   const outlets = allowedOutletList();
   if (!outlets.includes(d.outlet)) d.outlet = outlets[0] || OUTLETS[0];
-  const ps = S.data.products.filter(p => p.active !== false);
-  const ds = S.data.drinks.filter(x => x.active !== false);
+  const sortById=a=>[...(a||[])].sort((x,y)=>String(x.id||'').localeCompare(String(y.id||'')));
+  const ps = sortById(S.data.products.filter(p => p.active !== false));
+  const ds = sortById(S.data.drinks.filter(x => x.active !== false));
   const st = liveStockForPos(d.outlet);
   const allPos = (S.data.pos || []).filter(o => o && o.date === d.date && (o.outlet || OUTLETS[0]) === d.outlet);
   const openToday = getOpenPosOrders(S.data.pos || [], S.data.sales || [], d.date, d.outlet);
