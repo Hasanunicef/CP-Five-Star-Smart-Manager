@@ -1,6 +1,6 @@
 {
   "name": "cp-five-star-smart-manager",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "description": "Single-file shop management app for a Beach Café franchise outlet (Kolatoli, Cox's Bazar)",
   "private": true,
   "type": "module",

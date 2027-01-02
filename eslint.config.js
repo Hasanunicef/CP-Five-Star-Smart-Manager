@@ -78,7 +78,9 @@ export default [
         PROFILE_COLS: 'readonly',
         isDupSale: 'readonly',
         activeOutletsList: 'readonly',
-        sbRefreshStaffProfile: 'readonly'
+        sbRefreshStaffProfile: 'readonly',
+        sbStaffStockMap: 'readonly',
+        staffPendingPosIds: 'readonly'
       }
     }
   },

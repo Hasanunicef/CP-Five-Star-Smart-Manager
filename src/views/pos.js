@@ -7,9 +7,15 @@ export function getPosDraft() {
     let saved = null;
     try { saved = JSON.parse(lsGet('cpfs-pos-cart', 'null')); } catch (e) {}
     const defOut = defaultOutlet();
+    const tdy = today();
     S.pos = saved && typeof saved === 'object'
-      ? { sub: 'sell', cat: 'all', q: '', outlet: defOut, date: today(), lines: {}, drinks: {}, discount: '', payMethod: 'cash', paid: '', customer: '', note: '', cartOpen: false, ...saved }
-      : { sub: 'sell', cat: 'all', q: '', outlet: defOut, date: today(), lines: {}, drinks: {}, discount: '', payMethod: 'cash', paid: '', customer: '', note: '', cartOpen: false };
+      ? { sub: 'sell', cat: 'all', q: '', outlet: defOut, date: tdy, lines: {}, drinks: {}, discount: '', payMethod: 'cash', paid: '', customer: '', note: '', cartOpen: false, ...saved }
+      : { sub: 'sell', cat: 'all', q: '', outlet: defOut, date: tdy, lines: {}, drinks: {}, discount: '', payMethod: 'cash', paid: '', customer: '', note: '', cartOpen: false };
+    const hasCart = Object.keys(S.pos.lines || {}).length > 0 || Object.keys(S.pos.drinks || {}).length > 0;
+    if (!hasCart && S.pos.date !== tdy) {
+      S.pos.date = tdy;
+      savePosDraft();
+    }
     if (!allowedOutletList().includes(S.pos.outlet)) S.pos.outlet = defOut;
   }
   return S.pos;
@@ -35,9 +41,13 @@ function clearPosCart() {
 }
 
 function liveStockForPos(outlet) {
+  if (S.role === 'staff' && S.st && S.st.sb) {
+    const map = sbStaffStockMap(outlet);
+    return { cp: map, dr: map, hasBase: Object.keys(map).length > 0 };
+  }
   if (S.role === 'staff' && !S.data.sales.length && S.st && S.st.stock && S.st.stock.s) {
     const base = { ...(S.st.stock.s || {}) };
-    for (const o of (S.data.pos || []).filter(x => x && x.status !== 'void' && !x.settledSaleId && (x.outlet || OUTLETS[0]) === outlet)) {
+    for (const o of (S.data.pos || []).filter(x => x && x.status !== 'void' && (x.outlet || OUTLETS[0]) === outlet)) {
       for (const [id, l] of Object.entries(o.lines || {})) {
         const p = prod(id);
         if (p && id in base) base[id] -= num(l.pk) * safePpk(l.ppk || p.ppk) + num(l.pc);
@@ -242,19 +252,26 @@ export function vPos(v) {
   }
 
   const staffCanSubmitDayEnd = S.role === 'staff' && S.mode === 'supabase' && canAccessSection(S.sbProfile, 'sales');
+  const pendStaffIds = staffCanSubmitDayEnd ? staffPendingPosIds() : new Set();
+  const readyForStaffSend = openToday.filter(o => !pendStaffIds.has(o.id));
+  const pendingStaffSent = openToday.filter(o => pendStaffIds.has(o.id));
+  const isToday = d.date === today();
   const headerHtml = `${offlineNote}${conflictNote}
     <div class="row" style="margin-bottom:10px">
       <h2>POS Counter</h2>
       <span class="sp"></span>
       <select id="posOutlet" style="width:auto;min-height:36px;padding:5px 10px" ${outlets.length <= 1 ? 'disabled' : ''}>${outlets.map(o => `<option ${d.outlet === o ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>
       <input type="date" id="posDate" value="${d.date}" style="width:148px;min-height:36px;padding:5px 10px">
+      ${!isToday ? '<button type="button" class="btn sm" data-act="posToday">Today</button>' : ''}
     </div>
+    ${!isToday ? `<div class="draft-bar" style="margin-bottom:10px"><span>Showing orders for <b>${esc(d.date)}</b> (not today ${esc(today())}).</span><span class="sp"></span><button type="button" class="btn sm pri" data-act="posToday">Jump to Today</button></div>` : ''}
     <div class="subtabs">
       <button type="button" class="chip" data-psub="sell" aria-pressed="${d.sub === 'sell'}">New Order</button>
       <button type="button" class="chip" data-psub="orders" aria-pressed="${d.sub === 'orders'}">Today's Orders (${allPos.filter(o => o.status !== 'void').length}) · ${money(dayTotal)}</button>
       ${S.role === 'admin' && openToday.length ? `<button type="button" class="btn sm pri" style="margin-left:auto" data-act="posCloseDay">Close POS (${openToday.length}) → Sales</button>` : ''}
-      ${staffCanSubmitDayEnd && openToday.length ? `<button type="button" class="btn sm pri" style="margin-left:auto" data-act="posSendDayEnd">Send Day-End (${openToday.length}) →</button>` : ''}
-    </div>`;
+      ${staffCanSubmitDayEnd && readyForStaffSend.length ? `<button type="button" class="btn sm pri" style="margin-left:auto" data-act="posSendDayEnd">Close &amp; Send Report (${readyForStaffSend.length}) →</button>` : ''}
+    </div>
+    ${staffCanSubmitDayEnd && pendingStaffSent.length && !readyForStaffSend.length ? `<div class="draft-bar" style="margin-bottom:10px;background:var(--good-soft);border-color:var(--good)"><span><b>${pendingStaffSent.length} POS order(s)</b> already sent to owner and waiting for approval.</span></div>` : ''}`;
 
   if (d.sub === 'orders') {
     const sorted = [...allPos].sort((a, b) => (b.at || 0) - (a.at || 0));
@@ -263,19 +280,24 @@ export function vPos(v) {
         ${kpi('POS Sales Today', money(dayTotal), `${allPos.filter(o => o.status !== 'void').length} paid orders`)}
         ${kpi('Cash Sales', money(dayCash), 'Cash drawer')}
         ${kpi('Digital / Due', money(dayDig), 'bKash, QR, Card, Apps, Due')}
-        ${kpi('Open (Unclosed)', openToday.length, openToday.length ? (S.role === 'admin' ? 'Live in Home & Stock' : 'Ready for Day-End Report') : 'All posted to Sales')}
+        ${kpi('Open (Unclosed)', openToday.length, openToday.length ? (S.role === 'admin' ? 'Live in Home & Stock' : 'Ready to Close & Send') : 'All posted to Sales')}
       </div>
       <div class="card">
-        <div class="row" style="margin-bottom:8px"><h3>Orders — ${esc(d.outlet)} (${esc(d.date)})</h3><span class="sp"></span>${S.role === 'admin' && openToday.length ? '<button type="button" class="btn sm pri" data-act="posCloseDay">Close &amp; Post to Daily Sales</button>' : ''}${staffCanSubmitDayEnd && openToday.length ? '<button type="button" class="btn sm pri" data-act="posSendDayEnd">Load into Day-End Report</button>' : ''}</div>
+        <div class="row" style="margin-bottom:8px"><h3>Orders — ${esc(d.outlet)} (${esc(d.date)})</h3><span class="sp"></span>${S.role === 'admin' && openToday.length ? '<button type="button" class="btn sm pri" data-act="posCloseDay">Close &amp; Post to Daily Sales</button>' : ''}${staffCanSubmitDayEnd && readyForStaffSend.length ? `<button type="button" class="btn sm pri" data-act="posSendDayEnd">Close &amp; Send Report (${readyForStaffSend.length})</button>` : ''}</div>
         ${sorted.length ? sorted.map(o => {
           const c = calcPosOrder(o, S.data.products, S.data.drinks);
           const pm = (PAY_METHODS.find(x => x.k === o.payMethod) || { name: o.payMethod }).name;
+          const settledSale = o.settledSaleId ? (S.data.sales || []).find(s => s.id === o.settledSaleId) : null;
+          const isOrphanPosted = !!o.settledSaleId && S.role === 'admin' && !settledSale;
           const settled = !!o.settledSaleId;
+          const isSentPending = !settled && pendStaffIds.has(o.id);
+          const tagCls = o.status === 'void' ? 'out' : isOrphanPosted ? 'low' : isSentPending ? 'low' : settled ? 'ok' : 'low';
+          const tagLbl = o.status === 'void' ? 'Void / Cancelled' : isOrphanPosted ? 'Unlinked (Reopen)' : isSentPending ? 'Sent (Pending)' : settled ? 'Posted' : 'Open';
           return `<div class="pos-order ${o.status === 'void' ? 'void' : ''}">
             <div class="row" style="gap:6px">
               <b>${esc(o.num)}</b>
               <span class="small muted">${new Date(o.at || Date.now()).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })} · ${esc(o.staff || 'POS')}</span>
-              <span class="tag ${o.status === 'void' ? 'out' : settled ? 'ok' : 'low'}">${o.status === 'void' ? 'Void' : settled ? 'Posted' : 'Open'}</span>
+              <span class="tag ${tagCls}">${tagLbl}</span>
               <span class="sp"></span>
               <b>${money(c.total)}</b>
             </div>
@@ -283,12 +305,14 @@ export function vPos(v) {
               <span>${esc(pm)}${o.customer ? ' · ' + esc(o.customer) : ''} · ${Math.round(c.itemCount)} item(s)</span>
               <span class="sp"></span>
               <button type="button" class="btn sm" data-act="posReceipt" data-id="${o.id}">Receipt</button>
-              ${o.status !== 'void' && !settled ? `<button type="button" class="btn sm danger" data-act="posVoid" data-id="${o.id}">Void</button>` : ''}
+              ${o.status === 'void' ? `<button type="button" class="btn sm" data-act="posRestore" data-id="${o.id}">Restore</button>` : ''}
+              ${o.status !== 'void' && settled && S.role === 'admin' ? `<button type="button" class="btn sm" data-act="posReopen" data-id="${o.id}">Reopen</button>` : ''}
+              ${o.status !== 'void' && (!settled || S.role === 'admin') ? `<button type="button" class="btn sm danger" data-act="posVoid" data-id="${o.id}">Cancel / Void</button>` : ''}
             </div>
           </div>`;
         }).join('') : '<div class="empty">No POS orders yet for this date and outlet.</div>'}
       </div>
-      <div class="note">${S.role === 'admin' ? 'Once you press <b>Close POS → Sales</b>, orders merge into the official Daily Sales Report so you can add daily costs (oil, gas, rent) and cash count — with zero double-counting!' : 'At the end of the day, tap <b>Send Day-End →</b> to load all open POS orders into your Sales Report. Then add daily costs, cash counted &amp; transfers and send to the owner.'}</div>`;
+      <div class="note">${S.role === 'admin' ? 'Tap <b>Cancel / Void</b> to cancel a wrong order (even if already Posted — if it belonged to a POS-only Sales Report, that report updates automatically). Use <b>Restore</b> to undo a void.' : 'Tap <b>Close &amp; Send Report</b> anytime to load all open orders into your Sales Report, add costs &amp; cash counted, and send to the owner. Wrong open orders can be cancelled with <b>Cancel / Void</b>.'}</div>`;
     bindPosEvents(v, d);
     return;
   }
@@ -470,6 +494,7 @@ function bindPosEvents(v, d) {
     const b = e.target.closest('[data-act]');
     if (!b) return;
     const a = b.dataset.act;
+    if (a === 'posToday') { d.date = today(); savePosDraft(); render(); return; }
     if (a === 'posOpenCart') { d.cartOpen = true; render(); return; }
     if (a === 'posCloseCart') { d.cartOpen = false; render(); return; }
     if (a === 'posClear') { clearPosCart(); render(); return; }
@@ -481,12 +506,64 @@ function bindPosEvents(v, d) {
       if (o) showReceiptModal(o);
       return;
     }
+    if (a === 'posRestore') {
+      const o = (S.data.pos || []).find(x => x.id === b.dataset.id);
+      if (!o) return;
+      await Store.save('pos', { ...o, status: 'paid', voidAt: null, voidBy: null });
+      toast('Order ' + o.num + ' restored');
+      render();
+      return;
+    }
+    if (a === 'posReopen') {
+      armDelete(b, async () => {
+        const o = (S.data.pos || []).find(x => x.id === b.dataset.id);
+        if (!o) return;
+        await Store.save('pos', { ...o, settledSaleId: null });
+        toast('Order ' + o.num + ' reopened');
+        render();
+      });
+      return;
+    }
     if (a === 'posVoid') {
       armDelete(b, async () => {
         const o = (S.data.pos || []).find(x => x.id === b.dataset.id);
         if (!o) return;
-        await Store.save('pos', { ...o, status: 'void', voidAt: Date.now(), voidBy: S.who || 'Staff' });
-        toast('Order ' + o.num + ' voided');
+        const oldSaleId = o.settledSaleId || null;
+        await Store.save('pos', { ...o, status: 'void', settledSaleId: null, voidAt: Date.now(), voidBy: S.who || 'Staff' });
+        if (oldSaleId && S.role === 'admin') {
+          const sale = (S.data.sales || []).find(s => s.id === oldSaleId);
+          if (sale) {
+            const leftIds = (sale.posIds || []).filter(pid => pid !== o.id);
+            if (sale.src === 'pos') {
+              const leftOrders = (S.data.pos || []).filter(x => x && x.status !== 'void' && leftIds.includes(x.id));
+              if (!leftOrders.length) {
+                await Store.remove('sales', sale.id);
+                toast(`Order ${o.num} cancelled · empty Sales Report removed`);
+                render();
+                return;
+              }
+              const rebuilt = aggregatePosToSale(leftOrders, {
+                id: sale.id,
+                date: sale.date,
+                outlet: sale.outlet,
+                products: S.data.products,
+                drinks: S.data.drinks,
+                existingSale: sale,
+                merge: false,
+                staff: sale.staff
+              });
+              await Store.save('sales', rebuilt);
+              toast(`Order ${o.num} cancelled · Sales Report updated`);
+              render();
+              return;
+            }
+            await Store.save('sales', { ...sale, posIds: leftIds, posCount: leftIds.length });
+            toast(`Order ${o.num} cancelled · review linked report in Records`);
+            render();
+            return;
+          }
+        }
+        toast('Order ' + o.num + ' cancelled');
         render();
       });
       return;

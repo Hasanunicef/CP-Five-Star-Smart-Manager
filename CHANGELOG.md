@@ -3,6 +3,19 @@
 All notable changes to **CP Five Star Smart Manager** are documented in this file.
 This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [2.3.0] - 2027-01-02
+
+### Fixed
+- **Staff Stock now subtracts ALL POS orders (`Open` + `Posted`)** after each item's latest physical count date (plus non-POS manual sales submissions), fixing the bug where closing POS into a Sales Report caused staff Stock to snap back to the previous night's count. Added outlet selector in staff Stock view and wired staff POS badges to `sbStaffStockMap()`.
+- **Cancel / Void, Restore & Reopen for POS orders**:
+  - Renamed `Void` to **`Cancel / Void`** and added **`Restore`** for accidentally voided orders.
+  - Owners can now **`Reopen`** or **`Cancel / Void`** even already-`Posted` orders (automatically recalculating or deleting a POS-only Sales Report so wrong orders never pollute daily totals).
+  - Deleting a Sales Report in `Records` now automatically reopens any linked POS orders (`settledSaleId = null`).
+- **Auto-reset stale POS date & easier Day-End closing**:
+  - When the POS cart is empty, opening POS on a new day resets the date picker to **today** automatically, with a **`Today`** shortcut button if browsing another date.
+  - Renamed staff button to **`Close & Send Report (N) →`** and kept it visible in both `New Order` and `Today's Orders`, with an `Unlinked (Reopen)` badge for orphaned orders and a `Sent (Pending)` badge for orders awaiting owner approval.
+- Bumped service worker cache to `cpfs-v6`.
+
 ## [2.2.0] - 2027-01-01
 
 ### Fixed

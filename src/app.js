@@ -1083,8 +1083,11 @@ function sbStaffStockMap(outlet){
   const counts=(S.data.counts||[]).filter(c=>c&&(c.outlet==='all'||!outlet||c.outlet===outlet)).sort((a,b)=>String(a.date||'').localeCompare(String(b.date||'')));
   const countDates={};
   for(const c of counts){out[c.pid]=num(c.actual);countDates[c.pid]=c.date||''}
-  const openPos=(S.data.pos||[]).filter(o=>o&&o.status!=='void'&&!o.settledSaleId&&(!outlet||(o.outlet||OUTLETS[0])===outlet));
-  for(const o of openPos){
+  const countedPosIds=new Set();
+  // Subtract ALL non-void POS orders after each item's latest count date (both Open AND Posted!)
+  const allPos=(S.data.pos||[]).filter(o=>o&&o.status!=='void'&&(!outlet||(o.outlet||OUTLETS[0])===outlet));
+  for(const o of allPos){
+    countedPosIds.add(o.id);
     for(const[id,l]of Object.entries(o.lines||{})){
       if(!(id in out)||((o.date||'')<=countDates[id]&&countDates[id]))continue;
       const p=prod(id);if(p)out[id]-=num(l.pk)*safePpk(l.ppk||p.ppk)+num(l.pc);
@@ -1094,14 +1097,36 @@ function sbStaffStockMap(outlet){
       out[id]-=num(d.q);
     }
   }
+  // Also subtract non-POS manual sale submissions sent by this staff member after the count date
+  const subs=(S.st&&S.st.items)||[];
+  for(const it of subs){
+    if(it.type!=='sale'||it.status==='rejected')continue;
+    const P=it.payload||{};
+    if(outlet&&(P.outlet||OUTLETS[0])!==outlet)continue;
+    const linkedPos=Array.isArray(P.posIds)?P.posIds:[];
+    if(linkedPos.length&&linkedPos.some(pid=>countedPosIds.has(pid)))continue;
+    const dt=P.date||'';
+    for(const[id,l]of Object.entries(P.lines||{})){
+      if(!(id in out)||(dt<=countDates[id]&&countDates[id]))continue;
+      const p=prod(id);if(p)out[id]-=num(l.pk)*safePpk(p.ppk)+num(l.pc);
+    }
+    for(const[id,q]of Object.entries(P.drinks||{})){
+      if(!(id in out)||(dt<=countDates[id]&&countDates[id]))continue;
+      out[id]-=num(q);
+    }
+  }
   return out;
 }
 function vsStock(v,head){
-  const s=S.st.sb&&!(S.st.stock&&S.st.stock.s)?sbStaffStockMap(defaultOutlet()):curStock();
+  const outlets=allowedOutletList();
+  const selOut=(S.st.stockOutlet&&outlets.includes(S.st.stockOutlet))?S.st.stockOutlet:defaultOutlet();
+  const s=S.st.sb&&!(S.st.stock&&S.st.stock.s)?sbStaffStockMap(selOut):curStock();
   const hasAny=Object.keys(s).length>0;
-  v.innerHTML=head+`<h2>Stock remaining${S.st.sb?` · ${esc(defaultOutlet())}`:''}</h2><div class="card scroll"><table><thead><tr><th>Product</th><th>Remaining</th><th>Status</th></tr></thead><tbody>${S.data.products.map(p=>{const x=s[p.id];if(x==null)return `<tr><td>${esc(p.name)}</td><td>–</td><td></td></tr>`;const st=x<=0?'out':x<=(p.minPk||0)*p.ppk?'low':'ok';return `<tr><td>${esc(p.name)}</td><td><b>${packs(Math.max(x,0),p.ppk)}</b></td><td><span class="tag ${st}">${st==='out'?'Out':st==='low'?'Low':'OK'}</span></td></tr>`}).join('')}</tbody></table></div>
+  v.innerHTML=head+`<div class="row" style="margin-bottom:8px"><h2>Stock remaining${S.st.sb&&outlets.length===1?` · ${esc(selOut)}`:''}</h2><span class="sp"></span>${S.st.sb&&outlets.length>1?`<select id="sStockOut" style="width:auto;min-height:36px;padding:5px 10px">${outlets.map(o=>`<option ${selOut===o?'selected':''}>${esc(o)}</option>`).join('')}</select>`:''}</div><div class="card scroll"><table><thead><tr><th>Product</th><th>Remaining</th><th>Status</th></tr></thead><tbody>${S.data.products.map(p=>{const x=s[p.id];if(x==null)return `<tr><td>${esc(p.name)}</td><td>–</td><td></td></tr>`;const st=x<=0?'out':x<=(p.minPk||0)*p.ppk?'low':'ok';return `<tr><td>${esc(p.name)}</td><td><b>${packs(Math.max(x,0),p.ppk)}</b></td><td><span class="tag ${st}">${st==='out'?'Out':st==='low'?'Low':'OK'}</span></td></tr>`}).join('')}</tbody></table></div>
   <h2 style="margin-top:14px">Drinks</h2><div class="card scroll"><table><thead><tr><th>Drink</th><th>Remaining</th><th>Status</th></tr></thead><tbody>${S.data.drinks.filter(x=>x.active!==false).map(p=>{const x=s[p.id];if(x==null)return `<tr><td>${esc(p.name)}</td><td>–</td><td></td></tr>`;return `<tr><td>${esc(p.name)}</td><td><b>${Math.max(Math.round(x*100)/100,0)}</b></td><td><span class="tag ${x<=0?'out':'ok'}">${x<=0?'Out':'OK'}</span></td></tr>`}).join('')}</tbody></table></div>
-  <div class="note">${S.st.sb?(hasAny?'Calculated from the latest physical stock count minus open POS orders (syncs live). Buy prices &amp; profit are hidden.':'No physical stock count has been recorded for this outlet yet. Ask the owner to record a stock count in Stock tab to see live remaining quantities here.'):(S.st.stock?'Updated '+fmtAt(S.st.stock.at)+'. ':'')+(S.st.file?'Ask the owner for a new file to refresh these numbers.':'')}</div>`;
+  <div class="note">${S.st.sb?(hasAny?'Calculated from the latest physical stock count minus ALL POS orders (Open &amp; Posted) and your manual sales reports after that count date. New purchases added by owner update when the owner counts stock. Buy prices &amp; profit are hidden.':'No physical stock count has been recorded for this outlet yet. Ask the owner to record a stock count in Stock tab to see live remaining quantities here.'):(S.st.stock?'Updated '+fmtAt(S.st.stock.at)+'. ':'')+(S.st.file?'Ask the owner for a new file to refresh these numbers.':'')}</div>`;
+  const sel=$('#sStockOut');
+  if(sel)sel.onchange=()=>{S.st.stockOutlet=sel.value;render()};
 }
 function vsHome(v,head){
   const st=S.st,X=st.stats,stock=st.sb&&!(st.stock&&st.stock.s)?sbStaffStockMap(defaultOutlet()):curStock(),ts=today();
@@ -1668,7 +1693,18 @@ function vRecords(v){
     if(a==='editC'){editCount(id);return}
     if(a==='delC'){armDelete(b,()=>deleteCount(id));return}
     if(a==='del'||a==='delP'){
-      armDelete(b,async()=>{try{await Store.remove(a==='del'?'sales':'purchases',id);toast('Deleted');if(S.mode==='local')render()}catch(err){toast('Could not delete')}});return}
+      armDelete(b,async()=>{try{
+        if(a==='del'){
+          const linked=(S.data.pos||[]).filter(o=>o&&o.settledSaleId===id);
+          await Store.remove('sales',id);
+          for(const o of linked)await Store.save('pos',{...o,settledSaleId:null});
+          toast(linked.length?`Sales report deleted · ${linked.length} POS order(s) reopened`:'Deleted');
+        }else{
+          await Store.remove('purchases',id);
+          toast('Deleted');
+        }
+        if(S.mode==='local')render();
+      }catch(err){toast('Could not delete')}});return}
     if(a==='copyX'||a==='csvX'){const rows=dataset(S.dataset);
       if(a==='copyX'){const tsv=rows.map(r=>r.map(x=>{let s=String(x??'').replace(/[\t\n\r]+/g,' ');if(/^[=+\-@]/.test(s))s="'"+s;return s}).join('\t')).join('\n');
         try{await navigator.clipboard.writeText(tsv);toast('Copied. Paste into Excel.')}catch(err){const t=$('#xFallback');t.hidden=false;t.value=tsv;t.select();toast('Press Ctrl+C to copy the selected text')}}
